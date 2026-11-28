@@ -38,6 +38,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import math
+import re
 
 from .sim import FormulaError, formula
 
@@ -45,8 +46,11 @@ RESERVED = ("people", "idle", "busy", "turn", "season", "year", "left", "length"
 ORDERS = {"build": 1, "find": 1}
 ODDS = ((0.95, "sure to hold"), (0.7, "likely to hold"), (0.4, "it could go either way"),
         (0.1, "unlikely to hold"), (-1.0, "no hope of holding"))
-HERO_KEYS = ("name", "title", "start", "at", "text", "mount")
-HERO_HELP = (" {key}send{/} hero place [task] " "{key}recall{/} hero " "{key}heroes{/} " "{key}map{/}")
+HERO_KEYS = ("name", "title", "start", "at", "text", "mount", "call", "named_at")
+NAMED = re.compile(r"\{(name|Name):([A-Za-z_][A-Za-z0-9_]*)\}")
+TONES = {"good": (110, 240, 130), "warn": (255, 176, 40), "hot": (255, 84, 64), "cool": (64, 224, 208)}
+HERO_HELP = (" {key}send{/} hero place [task] " "{key}recall{/} hero " "{key}name{/} hero new name "
+             "{key}heroes{/} " "{key}map{/}")
 TOP = 5                                              # a hero's highest level
 HELP = ("{key}end{/} the season {hint}(e){/} " "{key}build{/} [work] " "{key}find{/} [finding] "
         "{key}put{/} N work {hint}(hands to a work){/} " "{key}works{/} " "{key}sky{/} " "{key}news{/} "
@@ -322,6 +326,34 @@ class Realm:
                 return str(table[key].get("name") or key.replace("_", " ").capitalize())
         return key.replace("_", " ").capitalize()
 
+    def word(self, key):
+        """A name by its id, as texts say it (``{name:id}``): a hero's as it is now, a site's, a work's,
+        a stock's..., or one of the realm's own ``words``. None if nothing has the id."""
+        if key in self.heroes:
+            return self.hero_name(key)
+        words = self.spec.get("words")
+        if isinstance(words, dict) and key in words:
+            return str(words[key])
+        for table in (self.sites, self.mounts, self.stocks, self.works, self.values, self.threats):
+            if key in table:
+                return self.label(key)
+        return None
+
+    def fill(self, text):
+        """A text with its ``{name:id}`` (``{Name:id}``: with a capital) and ``{who}`` filled in."""
+        text = str(text)
+        if "{" not in text:
+            return text
+        if self._band and "{who}" in text:
+            text = text.replace("{who}", self.band_name(self._band))
+
+        def put(m):
+            got = self.word(m.group(2))
+            if got is None:
+                return m.group(0)
+            return got[:1].upper() + got[1:] if m.group(1) == "Name" else got
+        return NAMED.sub(put, text)
+
     def slots(self, wid):
         return self.state["works"].get(wid, 0) * int(self.works[wid].get("hands", 0))
 
@@ -538,7 +570,7 @@ class Realm:
                 continue
             for key, val in eff.items():
                 if key == "say":
-                    news.append((str(val), str(eff.get("role", "default"))))
+                    news.append((self.fill(val), str(eff.get("role", "default"))))
                 elif key == "stock" and isinstance(val, dict):
                     e = self.env()
                     for k, amount in val.items():
@@ -620,7 +652,35 @@ class Realm:
                 if h["at"] == sid and not h["path"] and not h["hurt"]]
 
     def hero_name(self, hid):
-        return str(self.heroes.get(hid, {}).get("name") or hid.capitalize())
+        """What a hero is called: the name the player gave, else the data's - or, until a name is earned
+        (``named_at``: a level), what the data calls him meanwhile (``call``)."""
+        h = self.heroes.get(hid, {})
+        mine = self.state.get("heroes", {}).get(hid, {})
+        if mine.get("name"):
+            return str(mine["name"])
+        if h.get("named_at") and not mine.get("named") and self.level(hid) < whole(h["named_at"], 0):
+            return str(h.get("call") or h.get("title") or hid)
+        return str(h.get("name") or hid.capitalize())
+
+    def Hero(self, hid):
+        """A hero's name where a sentence begins."""
+        name = self.hero_name(hid)
+        return name[:1].upper() + name[1:]
+
+    def rename(self, hid, text):
+        """The player names a hero. Returns ``(done, what to say)``."""
+        h = self.state.get("heroes", {}).get(hid)
+        if h is None:
+            return False, "There is no such hero."
+        if self.spec.get("rename") is False:
+            return False, "Names are not yours to give here."
+        text = " ".join("".join(c for c in str(text) if c.isprintable() and c not in "{}[]<>\\").split())[:24].strip()
+        if not text:
+            return False, "Say the name too."
+        was = self.hero_name(hid)
+        h["name"], h["named"] = text, 1
+        h.pop("ask", None)
+        return True, "%s is %s from now on." % (was[:1].upper() + was[1:], text)
 
     def band_name(self, band):
         names = [self.hero_name(h) for h in band]
@@ -701,7 +761,7 @@ class Realm:
         if sid not in self.sites or not self.env().get("seen_" + sid):
             return False, "There is no such place."
         if h["hurt"]:
-            return False, "%s is mending: %d season%s yet." % (self.hero_name(hid), h["hurt"], "" if h["hurt"] == 1 else "s")
+            return False, "%s is mending: %d season%s yet." % (self.Hero(hid), h["hurt"], "" if h["hurt"] == 1 else "s")
         start = h["path"][0] if h["path"] else h["at"]
         route = self.route(start, sid, hid)
         if route is None:
@@ -720,8 +780,8 @@ class Realm:
         n = self.trip(hid, sid)
         what = " to %s" % str(self.tasks(sid)[task].get("name") or task).lower() if task else ""
         if not n:
-            return True, "%s stays at %s%s." % (self.hero_name(hid), self.label(sid), what)
-        return True, "%s goes to %s%s: %d season%s." % (self.hero_name(hid), self.label(sid), what, n,
+            return True, "%s stays at %s%s." % (self.Hero(hid), self.label(sid), what)
+        return True, "%s goes to %s%s: %d season%s." % (self.Hero(hid), self.label(sid), what, n,
                                                         "" if n == 1 else "s")
 
     def step_heroes(self, news):
@@ -732,7 +792,7 @@ class Realm:
             if h["hurt"]:
                 h["hurt"] -= 1
                 if not h["hurt"]:
-                    news.append(("%s is fit again." % self.hero_name(hid), "success"))
+                    news.append(("%s is fit again." % self.Hero(hid), "success"))
             elif h["path"]:
                 h["left"] -= 1
                 if h["left"] <= 0:
@@ -754,7 +814,7 @@ class Realm:
         sid, tid = h["at"], h["task"]
         h["task"], h["work"] = None, 0
         task = self.tasks(sid).get(tid)
-        name = self.hero_name(hid)
+        name = self.Hero(hid)
         if task is None or self.task_why_not(hid, sid, tid):
             news.append(("%s finds nothing to do at %s." % (name, self.label(sid)), "hint"))
             return
@@ -763,13 +823,13 @@ class Realm:
             if self.roll("task", hid, sid, tid, s["turn"]) < self.f(task.get("chance", 1))(self.env()):
                 if task.get("once", True):
                     s["sites"].setdefault(sid, {}).setdefault("done", []).append(tid)
-                news.append((str(task.get("say") or "%s: %s, done." % (name, str(task.get("name") or tid).lower())),
+                news.append((self.fill(task.get("say") or "%s: %s, done." % (name, str(task.get("name") or tid).lower())),
                              str(task.get("role", "success"))))
                 self.do(task.get("do"), news)
                 self.deed(hid, news)
             else:
-                news.append((str(task.get("fail_say") or "%s comes away from %s with nothing." % (name, self.label(sid))),
-                             "warning"))
+                news.append((self.fill(task.get("fail_say") or "%s comes away from %s with nothing."
+                                       % (name, self.label(sid))), "warning"))
                 self.do(task.get("fail"), news)
                 if task.get("hurt") and hid in s["heroes"]:
                     self.hurt(hid, whole(task["hurt"], 1))
@@ -781,8 +841,16 @@ class Realm:
         before = self.level(hid)
         h["deeds"] += 1
         if self.level(hid) > before:
+            spec = self.heroes[hid]
+            if spec.get("named_at") and not h.get("named") and self.level(hid) >= whole(spec["named_at"], 0):
+                was = str(spec.get("call") or spec.get("title") or hid)
+                h["named"] = 1
+                if not h.get("name"):
+                    h["ask"] = 1                         # at a prompt the player is asked; else the data's name stands
+                news.append((self.fill(spec.get("named_text") or "%s has earned a name: %s."
+                                       % (was[:1].upper() + was[1:], self.hero_name(hid))), "success"))
             title = str(self.heroes[hid].get("title") or "")
-            news.append(("%s is %s%d now." % (self.hero_name(hid), title + " " if title else "level ", self.level(hid)),
+            news.append(("%s is %s%d now." % (self.Hero(hid), title + " " if title else "level ", self.level(hid)),
                          "success"))
 
     def hurt(self, hid, seasons):
@@ -812,11 +880,12 @@ class Realm:
         t = self.threats[tid]
         need = coming["strength"] * (1.0 + (self.roll("field", tid, sid, s["turn"]) * 2 - 1) * float(t.get("swing", 0.25)))
         who = self.band_name(band)
+        Who = who[:1].upper() + who[1:]
         if self.field(coming, band) >= need:
-            news.append((str(t.get("met_text") or "%s: stopped at %s by %s." % (self.label(tid), self.label(sid), who)),
-                         "success"))
             self._band = list(band)
             try:
+                news.append((self.fill(t.get("met_text") or "%s: stopped at %s by %s."
+                                       % (self.label(tid), self.label(sid), who)), "success"))
                 self.do(t.get("on_met", t.get("on_held")), news)
             finally:
                 self._band = None
@@ -825,8 +894,13 @@ class Realm:
                     self.deed(hid, news)
             s.setdefault("fought", []).append([tid, 1])
             return True
-        news.append((str(t.get("broke_text") or "%s cannot hold %s at %s, and %s carried home."
-                         % (who, self.label(tid).lower(), self.label(sid), "is" if len(band) == 1 else "are")), "combat"))
+        self._band = list(band)
+        try:
+            news.append((self.fill(t.get("broke_text") or "%s cannot hold %s at %s, and %s carried home."
+                                   % (Who, self.label(tid).lower(), self.label(sid), "is" if len(band) == 1 else "are")),
+                         "combat"))
+        finally:
+            self._band = None
         for hid in band:
             self.hurt(hid, whole(t.get("hurt"), 2))
         return False
@@ -1251,7 +1325,7 @@ def hero_lines(realm):
     out = []
     for hid, h in realm.state.get("heroes", {}).items():
         title = str(realm.heroes.get(hid, {}).get("title") or "")
-        who = "{character}%s{/} {hint}(%s%d){/}" % (realm.hero_name(hid), title + " " if title else "", realm.level(hid))
+        who = "{character}%s{/} {hint}(%s%d){/}" % (realm.Hero(hid), title + " " if title else "", realm.level(hid))
         task = str(realm.tasks(h["path"][-1] if h["path"] else h["at"]).get(h["task"], {}).get("name") or h["task"] or "")
         if h["hurt"]:
             where = "{warning}mending{/} at %s, %d season%s" % (realm.label(h["at"]), h["hurt"], "" if h["hurt"] == 1 else "s")
@@ -1313,14 +1387,160 @@ def panel_lines(realm, ui, models=None, planets=None):
     view = realm.__dict__.get("_view")
     if view is None:
         view = realm.__dict__["_view"] = panels.View(layout, formula, models, planets)
+    from .vector import COLOURS
+    ink = COLOURS.get(layout.get("colour") or "green", COLOURS["green"])
     rows = view.rows(min(ui.width - 1, 110), max(5, min(40, int(layout.get("lines", 14) or 14))), realm.env(),
-                     float(realm.state.get("season", 0)), unicode=ui.term.unicode)
+                     float(realm.state.get("season", 0)), unicode=ui.term.unicode,
+                     parts={"map": lambda w, h: march_rows(realm, w, h, ui.term.unicode, ink)} if realm.sites else None)
     paint = Painter(ui.term.color_depth, getattr(ui.term, "subst", None) if ui.term.unicode else None)
     reset = "\x1b[0m" if ui.term.color_depth else ""
     return [paint.cells(r, ui.term.unicode) + reset for r in rows]
 
 
-def tell(ui, lines):
+def march_rows(realm, w, h, unicode=True, ink=(255, 176, 40)):
+    """The land drawn as a map of ``w`` by ``h`` cells (rows of ``(char, fg, bg)``): each site that is seen
+    a box where its ``"at": [x, y]`` puts it (parts of a hundred, across and down) with its ``sign`` (its
+    name in capitals unless said) in its ``tone`` (good, warn, hot, cool), its ``kind`` under it; roads as
+    lines; heroes and walking threats where they are. A site not yet seen with ``"rumour": true`` is
+    drawn dim, its road in dots."""
+    s, e = realm.state, realm.env()
+    rows = [[(" ", None, None)] * w for _ in range(h)]
+    dim = tuple(int(c * 0.45) for c in ink)
+    faint = tuple(int(c * 0.25) for c in ink)
+    hot = TONES["hot"]
+    if unicode:
+        H, V, DH, DV, box, hero, threat = "─", "│", "·", ":", "┏━┓┃┗┛", "◆", "▲"
+        corner = {(1, 1): "┐", (-1, 1): "┌", (1, -1): "┘", (-1, -1): "└"}
+    else:
+        H, V, DH, DV, box, hero, threat = "-", "|", ".", ":", "+-+|++", "*", "!"
+        corner = {k: "+" for k in ((1, 1), (-1, 1), (1, -1), (-1, -1))}
+
+    def put(x, y, text, fg, bg=None, over=True):
+        for i, ch in enumerate(text):
+            if 0 <= y < h and 0 <= x + i < w and (over or rows[y][x + i][0] == " "):
+                rows[y][x + i] = (ch, fg, bg)
+
+    shown = {}
+    for sid, site in realm.sites.items():
+        seen = bool(e.get("seen_" + sid))
+        at = site.get("at")
+        if not (seen or site.get("rumour")) or not isinstance(at, (list, tuple)) or len(at) != 2:
+            continue
+        sign = str(site.get("sign") or realm.label(sid).upper())[:max(3, w - 4)]
+        bw = len(sign) + 4
+        x = max(0, min(w - bw, int(round(float(at[0]) / 100.0 * (w - 1) - bw / 2.0))))
+        y = max(0, min(h - 3, int(round(float(at[1]) / 100.0 * (h - 1) - 1))))
+
+        def clear(x, y):
+            return all(x + bw + 1 <= ox or ox + obw + 1 <= x or y + 3 <= oy or oy + 3 <= y
+                       for ox, oy, obw, _sg, _sn in shown.values())
+        spots = sorted(((abs(nx - x) + 3 * abs(ny - y), nx, ny) for ny in range(0, max(1, h - 2))
+                        for nx in range(0, max(1, w - bw + 1))), key=lambda t: t[0])
+        spot = next(((nx, ny) for _d, nx, ny in spots if clear(nx, ny)), None)
+        if spot is None:                                 # no room for it on a map this small
+            continue
+        shown[sid] = (spot[0], spot[1], bw, sign, seen)
+
+    def centre(sid):
+        x, y, bw = shown[sid][:3]
+        return x + bw // 2, y + 1
+
+    def cells(a, b):
+        """The cells of the road between two sites: along from the first, then up or down to the second."""
+        (ax, ay), (bx, by) = centre(a), centre(b)
+        if realm.sites[a].get("at")[1] > realm.sites[b].get("at")[1] and ay != by:    # leave the lower one upward
+            return list(reversed(cells(b, a)))
+        dx, dy = (1 if bx > ax else -1), (1 if by > ay else -1)
+        out = [(x, ay, H) for x in range(ax, bx, dx)] if ax != bx else []
+        if ay != by:
+            out.append((bx, ay, corner[(dx, dy)] if ax != bx else V))
+            out += [(bx, y, V) for y in range(ay + dy, by, dy)]
+        out.append((bx, by, V if ay != by else H))
+        return out
+
+    def inside(x, y):
+        return any(bx <= x < bx + bw and by <= y < by + 3 for bx, by, bw, _sg, _sn in shown.values())
+
+    roads = {}
+    for a in shown:
+        for b in realm.roads.get(a, {}):
+            if b in shown and (b, a) not in roads:
+                roads[(a, b)] = [c for c in cells(a, b) if not inside(c[0], c[1])]
+    for (a, b), way in roads.items():
+        known = shown[a][4] and shown[b][4]
+        for x, y, ch in way:
+            put(x, y, ch if known else {H: DH, V: DV}.get(ch, ch), dim if known else faint)
+    for sid, (x, y, bw, sign, seen) in shown.items():
+        site = realm.sites[sid]
+        tone = TONES.get(site.get("tone"), ink) if seen else faint
+        home = (tuple(int(c * 0.18) for c in ink) if sid == realm.hold else None)
+        put(x, y, box[0] + box[1] * (bw - 2) + box[2], tone, home)
+        put(x, y + 1, box[3] + " " * (bw - 2) + box[3], tone, home)
+        put(x + 2, y + 1, sign, tone if sid != realm.hold else (255, 255, 255), home)
+        put(x, y + 2, box[4] + box[1] * (bw - 2) + box[5], tone, home)
+
+    def free(x, y, n):
+        return 0 <= y < h and 0 <= x and x + n <= w and not any(inside(i, y) for i in range(x - 1, x + n + 1)) \
+            and all(rows[y][i][0] in " " + H + V + DH + DV + "".join(corner.values()) for i in range(x, x + n))
+
+    for sid, (x, y, bw, sign, seen) in shown.items():    # what stands at each, and what kind of place it is
+        site = realm.sites[sid]
+        tone = TONES.get(site.get("tone"), ink) if seen else faint
+        tags = [(hero + " " + realm.hero_name(k), (255, 255, 255)) for k in realm.standing(sid)]
+        tags += [(hero + " " + realm.hero_name(k), dim) for k, v in s.get("heroes", {}).items()
+                 if v["at"] == sid and v["hurt"]]
+        tags += [("%s %d" % (threat, c["strength"]), hot) for c in s["coming"]
+                 if c.get("site") == sid and c.get("path") is not None
+                 and c["leg"] == realm.roads[sid][c["path"][0]][0]]
+        if len(tags) > 2:                                # a crowd: the first, and how many more
+            tags = tags[:1] + [("%s +%d" % (hero, len(tags) - 1), (255, 255, 255))]
+        for text, fg in tags:
+            n = len(text)
+            spots = ((x + bw + 1, y + 1), (x - n - 1, y + 1), (x + bw + 1, y), (x + bw + 1, y + 2), (x - n - 1, y),
+                     (x - n - 1, y + 2), (x + 1, y - 1), (x + 1, y + 3), (x + bw - n - 1, y - 1), (x + bw - n - 1, y + 3))
+            spot = next((p for p in spots if free(p[0], p[1], n)
+                         and all(rows[p[1]][i][0] == " " for i in range(p[0], p[0] + n))), None) \
+                or next((p for p in spots if free(p[0], p[1], n)), None)
+            if spot:
+                put(spot[0], spot[1], text, fg)
+        kind = (str(site.get("kind") or "") if seen else str(site.get("rumour_text") or ""))[:bw - 1]
+        if kind and sid != realm.hold and free(x + 1, y + 3, len(kind)):
+            put(x + 1, y + 3, kind, tuple(int(c * 0.6) for c in tone))
+
+    def on_road(a, b, part, text, fg):
+        """A mark on the road between two sites, so far along it, and its words beside the road."""
+        way = roads.get((a, b)) or list(reversed(roads.get((b, a)) or []))
+        lines = H + V + DH + DV + "".join(corner.values())
+        at = max(0, min(len(way) - 1, int(round(part * (len(way) - 1)))))
+        spots = sorted(range(len(way)), key=lambda i: abs(i - at))
+        spot = next((i for i in spots if rows[way[i][1]][way[i][0]][0] in lines), None)
+        if spot is None:
+            return
+        x, y, _ch = way[spot]
+        put(x, y, text[0], fg)
+        words, n = text[2:], len(text) - 2
+        for tx, ty in ((x + 2, y), (x - n - 1, y), (x - n // 2, y - 1), (x - n // 2, y + 1), (x + 1, y - 1), (x + 1, y + 1),
+                       (x - n, y - 1), (x - n, y + 1)):
+            if free(tx, ty, n):
+                put(tx - (1 if (tx, ty) == (x + 2, y) else 0), ty, (" " if (tx, ty) == (x + 2, y) else "") + words, fg)
+                return
+        put(x + 2, y, words, fg)
+
+    for hid, v in s.get("heroes", {}).items():
+        if v["path"] and v["at"] in shown and v["path"][0] in shown:
+            total = float(realm.leg(v["at"], v["path"][0], hid))
+            on_road(v["at"], v["path"][0], max(0.2, min(0.8, 1 - v["left"] / total)), hero + " " + realm.hero_name(hid),
+                    (255, 255, 255))
+    for c in s["coming"]:
+        if c.get("path") and c.get("site") in shown and c["path"][0] in shown:
+            total = float(realm.roads[c["site"]][c["path"][0]][0])
+            if c["leg"] < total:
+                on_road(c["site"], c["path"][0], max(0.2, min(0.8, 1 - c["leg"] / total)),
+                        "%s %d" % (threat, c["strength"]), hot)
+    return rows
+
+
+def tell(ui, lines, fill=str):
     for line in lines:
         if line[0] == "rule":
             ui.gap()
@@ -1329,7 +1549,7 @@ def tell(ui, lines):
         elif line[0] == "table":
             ui.table(line[1], header=line[2])
         else:
-            for l in ui.wrap(line[1], line[2], indent=" "):
+            for l in ui.wrap(fill(line[1]), line[2], indent=" "):
                 ui.line(l)
 
 
@@ -1337,7 +1557,7 @@ def show(ui, realm):
     """How the realm stands: its own screen of panels where it has one, then the words."""
     for line in panel_lines(realm, ui, getattr(realm, "models", None), getattr(realm, "planets", None)):
         ui.term.line(line)
-    tell(ui, status_lines(realm))
+    tell(ui, status_lines(realm), realm.fill)
 
 
 def play(realm, ui, read, save=None, audio=None, after=None, menu=None):
@@ -1345,7 +1565,7 @@ def play(realm, ui, read, save=None, audio=None, after=None, menu=None):
     s = realm.state
 
     def say(text, role="default", indent=" "):
-        for l in ui.wrap(text, role, indent=indent):
+        for l in ui.wrap(realm.fill(text), role, indent=indent):
             ui.line(l)
 
     def sfx(name):
@@ -1373,10 +1593,20 @@ def play(realm, ui, read, save=None, audio=None, after=None, menu=None):
         for text, role in news:
             say(text, role)
 
+    def namings():                                       # heroes who have earned a name: the player may give it
+        for hid, h in s.get("heroes", {}).items():
+            if h.pop("ask", None) and realm.spec.get("rename") is not False:
+                spec = realm.heroes[hid]
+                line = read("%s %s " % (realm.fill(spec.get("name_prompt") or "A name for %s? (Enter: %s)" % (
+                    str(spec.get("call") or spec.get("title") or hid), realm.hero_name(hid))), ui.g("arrow")))
+                if line and line.strip():
+                    say(realm.rename(hid, line)[1], "success")
+
     def season():
         news = realm.end_season(choose)
         ui.gap()
         report(news)
+        namings()
         if any(role == "combat" for _, role in news):
             sfx("hurt")
         if after:
@@ -1401,7 +1631,8 @@ def play(realm, ui, read, save=None, audio=None, after=None, menu=None):
         """An id of a table (heroes, sites, a site's tasks) from what was typed: the id, the name, or how either starts."""
         text = " ".join(str(text).lower().split())
         keys = [k for k in table if among is None or k in among]
-        names = {k: str(table[k].get("name") or k).lower() for k in keys}
+        names = {k: (realm.hero_name(k) if table is realm.heroes else str(table[k].get("name") or k)).lower()
+                 for k in keys}
         for k in keys:
             if text and text in (k.lower(), names[k]):
                 return k
@@ -1498,6 +1729,10 @@ def play(realm, ui, read, save=None, audio=None, after=None, menu=None):
                     continue
             done, text = realm.send(hid, sid, tid)
             say(text, "default" if done else "error")
+        elif verb in ("name", "rename") and realm.heroes:
+            hid = named(realm.heroes, rest[0] if rest else "", s.get("heroes", {}))
+            done, text = realm.rename(hid, " ".join(rest[1:])) if hid else (False, "Say who, and the name: {key}name ilka Kara{/}.")
+            say(text, "success" if done else "error")
         elif verb in ("heroes", "roster", "hero") and realm.heroes:
             lines = hero_lines(realm)
             for l in lines or ["{hint}No hero stands with the hold yet.{/}"]:
@@ -1505,7 +1740,7 @@ def play(realm, ui, read, save=None, audio=None, after=None, menu=None):
             for hid in s.get("heroes", {}):
                 bits = ["%s %s" % (k, number(realm.stat(hid, k))) for k in realm.stat_names if realm.stat(hid, k)]
                 text = str(realm.heroes[hid].get("text") or "")
-                say("%s: %s. %s" % (realm.hero_name(hid), ", ".join(bits) or "no strengths", text), "hint", "   ")
+                say("%s: %s. %s" % (realm.Hero(hid), ", ".join(bits) or "no strengths", text), "hint", "   ")
         elif verb in ("map", "m", "sites", "land") and realm.sites:
             for text, role, indent in map_lines(realm):
                 say(text, role, indent)
@@ -1825,6 +2060,12 @@ def problems(data):
                     out.append("%s: %s has a road to '%s', which is not another site" % (where, what, b))
                 elif isinstance(n, bool) or not isinstance(n, int) or n < 1:
                     out.append("%s: %s road to '%s' should take a whole number of seasons, 1 or more" % (where, what, b))
+            at = site.get("at")
+            if at is not None and not (isinstance(at, list) and len(at) == 2 and all(
+                    isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 100 for v in at)):
+                out.append("%s: %s at should be [across, down], each from 0 to 100" % (where, what))
+            if site.get("tone") is not None and site["tone"] not in TONES:
+                out.append("%s: %s tone should be one of %s" % (where, what, ", ".join(sorted(TONES))))
             if sid != r.hold and r.hold and r.route(r.hold, sid) is None:
                 out.append("%s: %s cannot be reached from the hold by any road" % (where, what))
             if site.get("tasks") is not None and not isinstance(site["tasks"], dict):
@@ -1840,6 +2081,15 @@ def problems(data):
                 out.append("%s: hero '%s' starts at '%s', which is not a site" % (where, hid, h["at"]))
             if h.get("mount") and h["mount"] not in r.mounts:
                 out.append("%s: hero '%s' rides '%s', which is not in mounts" % (where, hid, h["mount"]))
+            if "named_at" in h and (isinstance(h["named_at"], bool) or not isinstance(h["named_at"], int)
+                                    or not 2 <= h["named_at"] <= TOP):
+                out.append("%s: hero '%s' named_at should be a level from 2 to %d" % (where, hid, TOP))
+        if spec.get("words") is not None and not isinstance(spec["words"], dict):
+            out.append("%s: words should be an object of ids and names" % where)
+        import json
+        for kind, key in sorted(set(NAMED.findall(json.dumps(spec)))):
+            if r.word(key) is None:
+                out.append("%s: a text says {%s:%s}, and nothing is called '%s'" % (where, kind, key, key))
         grounds = {leg[1] for roads in r.roads.values() for leg in roads.values()}
         for mid, mount in r.mounts.items():
             for g in as_list(mount.get("ground")):

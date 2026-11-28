@@ -480,6 +480,94 @@ class LandTests(unittest.TestCase):
         self.assertIn("send ilka fen clear", did)
         self.assertEqual(r.state["heroes"]["ilka"]["path"], ["ford", "fen"])
 
+    def test_texts_say_names_by_id_and_a_hero_can_be_named(self):
+        r = land(words={"folk": "the Marsh folk"})
+        r.spec["sites"]["fen"]["tasks"]["clear"]["say"] = "{who} quiets {name:fen} for {name:folk}. {Name:sen} sings of it."
+        self.assertEqual(r.fill("{Name:fen} and {name:ilka}, {name:food}, {name:nobody}, {key}x{/}"),
+                         "The Fen and Ilka, Food, {name:nobody}, {key}x{/}")
+        self.assertEqual(r.rename("ilka", "  Kara {of}  the Scarp and a great many more words "),
+                         (True, "Ilka is Kara of the Scarp and a from now on."))
+        self.assertEqual(r.rename("ilka", "Kara"), (True, "Kara of the Scarp and a is Kara from now on."))
+        self.assertEqual(r.rename("ost", "x")[0], False)             # not with the hold yet
+        self.assertEqual(r.rename("ilka", " ")[0], False)
+        r.send("ilka", "fen", "clear")
+        for _ in range(3):
+            r.end_season()
+        self.assertIn(("Kara quiets the Fen for the Marsh folk. Sen sings of it.", "success"), r.end_season())
+        self.assertIn("{character}Kara{/} {hint}(Rider 1){/} at the Fen", " ".join(R.hero_lines(r)))
+        self.assertEqual(Realm(dict(r.spec, rename=False), "hold").rename("ilka", "Kara")[0], False)
+        bad = dict(HOLD, **copy.deepcopy(LAND))
+        bad["intro"] = "Here {name:ilka} meets {Name:ghost}."
+        self.assertEqual(R.problems(Data({"hold": bad})),
+                         ["realm 'hold': a text says {Name:ghost}, and nothing is called 'ghost'"])
+
+    def test_a_name_can_be_earned_and_the_player_is_asked_for_it(self):
+        spec = copy.deepcopy(LAND)
+        spec["heroes"]["sen"].update(call="the child", named_at=2)
+        r = land(**spec)
+        self.assertEqual(r.hero_name("sen"), "the child")
+        news = []
+        r.deed("sen", news)
+        r.deed("sen", news)
+        self.assertEqual(news, [("The child has earned a name: Sen.", "success"), ("Sen is Weaver 2 now.", "success")])
+        self.assertEqual((r.hero_name("sen"), r.state["heroes"]["sen"]["ask"]), ("Sen", 1))
+        bad = dict(HOLD, **copy.deepcopy(spec))
+        bad["heroes"]["sen"]["named_at"] = 9
+        self.assertIn("named_at should be a level from 2 to 5", "\n".join(R.problems(Data({"hold": bad}))))
+
+        def change(blob):
+            blob["ford"].update(copy.deepcopy(spec))
+            del blob["ford"]["sites"]["cave"]
+            blob["ford"]["sites"]["ford"]["tasks"] = {"wade": {"once": False}}
+        folder = PlayTests.game(self, {"realms.json": change})
+        s = Session(folder, ["name ilka Kara", "name bob x", "send child ford wade", "e", "1", "send child ford wade",
+                             "e", "Mirel of the Ford", "heroes"], seed=3)
+        flat = " ".join(s.run().split())
+        for part in ("Ilka is Kara from now on.", "Say who, and the name", "The child stays at the Ford to wade.",
+                     "The child has earned a name: Sen.", "A name for the child? (Enter: Sen)",
+                     "Sen is Mirel of the Ford from now on.", "Mirel of the Ford (Weaver 2) at the Ford",
+                     "The child (Weaver 1) at the Ford"):
+            self.assertIn(part, flat)
+
+    def test_the_land_is_drawn_as_a_map(self):
+        spec = copy.deepcopy(LAND)
+        for sid, at in (("hold", [20, 50]), ("ford", [80, 50]), ("fen", [80, 0]), ("cave", [20, 85])):
+            spec["sites"][sid]["at"] = at
+        spec["sites"]["fen"]["tone"] = "hot"
+        spec["sites"]["cave"].update(rumour=True, rumour_text="unseen")
+        r = land(**spec)
+        r.do({"threat": "boars"}, [])
+        r.send("ilka", "ford")
+        r.end_season()
+        rows = R.march_rows(r, 50, 13)
+        text = ["".join(c[0] for c in row).rstrip() for row in rows]
+        self.assertEqual((len(rows), {len(row) for row in rows}), (13, {50}))
+        for part in ("┃ THE HOLD ┃", "┃ THE FORD ┃", "┃ THE FEN ┃", "┃ THE CAVE ┃", "◆ Sen", "◆ Ilka", "▲ 3", "lair",
+                     "unseen", ":"):
+            self.assertTrue(any(part in line for line in text), (part, text))
+        cell = {c[0]: c[1] for row in rows for c in row}
+        self.assertEqual(cell["▲"], R.TONES["hot"])
+        plain = ["".join(c[0] for c in row) for row in R.march_rows(r, 50, 13, unicode=False)]
+        self.assertTrue("".join(plain).isascii())
+        self.assertTrue(any("| THE HOLD |" in line for line in plain))
+        small = R.march_rows(r, 12, 4)                           # no room: what fits, and no error
+        self.assertEqual(len(small), 4)
+        bad = dict(HOLD, **copy.deepcopy(spec))
+        bad["sites"]["fen"].update(at=[1, 200], tone="pink")
+        text = "\n".join(R.problems(Data({"hold": bad})))
+        self.assertIn("site 'fen' at should be [across, down]", text)
+        self.assertIn("site 'fen' tone should be one of", text)
+
+        def change(blob):
+            blob["ford"].update(copy.deepcopy(spec))
+            blob["ford"]["panels"] = {"lines": 14, "colour": "amber", "cols": [{"title": "LAND", "widgets": [{"map": True}]}]}
+            blob["ford"]["flags"] = ["sung"]
+        folder = PlayTests.game(self, {"realms.json": change})
+        self.assertEqual(GameData(folder).validate(), [])
+        out = Session(folder, ["look"], seed=3).run()
+        self.assertIn("THE HOLD", out)
+        self.assertIn("◆ Ilka", out)
+
     def test_what_is_wrong_with_a_land_is_said(self):
         self.assertEqual(R.problems(Data({"hold": dict(HOLD, **LAND)})), [])
         bad = copy.deepcopy(dict(HOLD, **LAND))

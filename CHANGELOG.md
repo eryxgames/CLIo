@@ -17,6 +17,13 @@ Notable changes to CLIo. Versions follow [semantic versioning](https://semver.or
   field (`field`), with the odds told, and stop it or are carried home to mend.
 - The steward sends idle heroes where it pays; `--check` checks sites, roads, tasks, heroes
   and mounts. A realm without `sites` or `heroes` plays as before.
+- **A realm's land drawn**: `{"map": true}` in its panels draws the sites as boxes where their
+  `at` puts them, with `sign`, `tone` and `kind`, the roads between them, and heroes and walking
+  threats where they are; `"rumour": true` shows a site before it is seen.
+- **Names by id in a realm's texts**: `{name:ilka}`, `{Name:fen}`, `{who}`, and the realm's own
+  `words`, so a name is written in one place; `--check` says when nothing has the id.
+- **Heroes named by the player** (`name ilka Kara`), and **names that are earned**: `named_at`
+  and `call` - at that level the hero takes his name, and the player is asked for another.
 
 
 ### Added

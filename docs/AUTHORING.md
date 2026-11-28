@@ -3537,6 +3537,8 @@ go), `length`; `season` and `tide` (numbers from 0) and each season's and tide l
 | `orders` | How many of each order a season: `{"build": 1, "find": 1}`. |
 | `events`, `threats` | Below. |
 | `sites`, `heroes`, `mounts` | A land and those who cross it: below. |
+| `words` | Names of the realm's own, by id (`{"folk": "the Marsh folk"}`), for its texts to say: below. |
+| `rename` | `false`: the player may not name heroes. |
 | `win_if`, `fail_if` | Formulas looked at when a season ends; `win_text`, `fail_text` say why. A realm also falls when no one is left (`empty_text`), and stands when its last season has passed (`end_text`). |
 | `score` | What it is worth: the scene's game gets it as the variable `realm_score` (and `seasons`), for [scores and records](#game-modes-scores-and-records). The steward plays for it. |
 | `on_won`, `on_lost` | The game's [effects](#conditions-and-effects) when it ends (a scene's `on_realm_won`, `on_realm_lost`, `on_realm_quit` come first). None: the game is won (`won_text`) or lost (`lost_text`); left: the game ends. |
@@ -3617,6 +3619,23 @@ says where it is and when it comes. Heroes standing at a site it enters meet it 
 are. Stopped, it is gone (`met_text`, `on_met` - or `on_held`); if not, they are carried home
 hurt (`hurt`: 2 seasons; `broke_text`) and it walks on. `map` lists the sites that are seen, their
 roads, who and what is at each and what can be done there; `heroes` lists the heroes.
+
+**Names.** Nothing a player reads is in the engine but plain sentences; every name is the
+realm's. So that a name is written once, a realm's texts say names **by id**: `{name:ilka}` is
+that hero as he is called now, `{name:fen}` the site (`{Name:fen}` with a capital), and so for
+works, stocks, values, threats, mounts and the realm's own `words`; `{who}` in a task's or a
+walking threat's texts is whoever is doing it. `--check` says when a text names an id nothing
+has. The player may name a hero (`name ilka Kara`; `"rename": false` forbids it), and a hero can
+**earn** his name: `"named_at": 2` with `"call": "the ring-child"` - he goes by that until he
+reaches the level, then takes his `name` (`named_text` says it), and at the prompt the player is
+asked for another (`name_prompt`).
+
+**The land on the screen.** In a realm's `panels` the widget `{"map": true}` draws the land:
+each site a box where its `"at": [across, down]` puts it (parts of a hundred), with its `sign`
+(its name in capitals unless said), its `tone` (`good`, `warn`, `hot`, `cool`) and its `kind`
+under it; roads as lines; heroes (◆) and walking threats (▲ and their strength) where they
+stand or how far along a road they are. A site not seen yet with `"rumour": true` is drawn
+faint, its road in dots, `rumour_text` under it. Boxes that would overlap are moved apart.
 
 **Playing it.** Orders are typed: `end` (`e`), `build` and `find` (alone: the list, with what
 each costs and why not now; then a name or its number), `put 3 fields` (or `fields 3`, `fields

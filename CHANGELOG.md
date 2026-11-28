@@ -2,7 +2,22 @@
 
 Notable changes to CLIo. Versions follow [semantic versioning](https://semver.org).
 
-## 3.8.0 - 2026-11-28
+## Unreleased
+
+### Added
+
+- **Realms have a land**: `sites` joined by `roads` (so many seasons each, over a `ground`), and
+  **heroes** who are sent along them (`send ilka fen clear`, `recall ilka`) to do a site's
+  `tasks` - each with its chance, what it does, and what failing costs. Heroes have strengths
+  under any names (`might`, `flux`) that formulas read - those standing at the hold count for
+  the hold - a level that deeds raise, and `mounts` that halve the roads over the ground they
+  know. Effects `hero` and `mount`; `heroes` and `map` at the prompt.
+- **Threats that walk**: a realm's threat with `"from"` goes the roads a season at a time, to
+  the hold or `"to"` another site (`on_reached`); heroes standing where it comes meet it in the
+  field (`field`), with the odds told, and stop it or are carried home to mend.
+- The steward sends idle heroes where it pays; `--check` checks sites, roads, tasks, heroes
+  and mounts. A realm without `sites` or `heroes` plays as before.
+
 
 ### Added
 

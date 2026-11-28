@@ -2,7 +2,8 @@
 # Copyright 2024-2026 Daniel Sandner
 """Realms (engine/realm.py): the calendar and the tides, names for formulas, works and hands, the
 season (yields, hunger, growth), orders, effects, threats told ahead, events and their choices, how a
-realm ends, the steward, checks, and the realm starter played at a prompt, saved and loaded."""
+realm ends, the steward, checks, and the realm starter played at a prompt, saved and loaded; sites,
+roads, heroes sent to tasks, mounts, and threats that walk the roads and are met on them."""
 import copy
 import io
 import json
@@ -327,6 +328,176 @@ class StewardTests(unittest.TestCase):
         self.assertGreaterEqual(r.state["works"]["hut"], 1)
 
 
+LAND = {
+    "sites": {
+        "hold": {"name": "the Hold", "hold": True},
+        "ford": {"name": "the Ford", "roads": {"hold": 2}},
+        "fen": {"name": "the Fen", "kind": "lair", "roads": {"ford": {"seasons": 2, "ground": "fen"}},
+                "tasks": {"clear": {"name": "Clear", "if": "might >= 3", "if_text": "Too strong for one so green.",
+                                    "say": "The fen is quiet.", "do": [{"set": "cleared", "stock": {"wood": 4}},
+                                                                       {"mount": {"who": "strider"}}]},
+                          "fish": {"once": False, "seasons": 1, "chance": 0, "hurt": 1, "fail": [{"stock": {"food": -1}}]}}},
+        "cave": {"name": "the Cave", "if": "sung", "roads": {"hold": 1},
+                 "tasks": {"sing": {"if": "voice", "do": [{"hero": "ost"}]}}},
+    },
+    "mounts": {"strider": {"name": "Strider", "ground": ["fen"]}},
+    "heroes": {"ilka": {"name": "Ilka", "title": "Rider", "start": True, "might": 3},
+               "sen": {"name": "Sen", "title": "Weaver", "start": True, "voice": 2, "at": "ford"},
+               "ost": {"name": "Ost", "might": 1}},
+    "threats": {"wolves": HOLD["threats"]["wolves"],
+                "boars": {"called": True, "from": "fen", "strength": 3, "swing": 0.001, "field": "might + 2 * voice",
+                          "on_met": [{"stock": {"food": 5}}], "on_lost": [{"people": -1}]},
+                "crows": {"called": True, "from": "fen", "to": "ford", "strength": 9, "swing": 0.001, "hurt": 3,
+                          "on_reached": [{"set": "crowed"}]}},
+}
+
+
+def land(seed=1, **more):
+    return hold(seed, **dict(copy.deepcopy(LAND), **more))
+
+
+class LandTests(unittest.TestCase):
+    def test_roads_go_both_ways_and_the_quickest_is_taken(self):
+        r = land()
+        self.assertEqual(r.hold, "hold")
+        self.assertEqual(r.route("hold", "fen"), ["ford", "fen"])
+        self.assertEqual(r.route("fen", "hold"), ["ford", "hold"])
+        self.assertEqual(r.route("hold", "hold"), [])
+        self.assertEqual(r.trip("ilka", "fen"), 4)
+        self.assertIsNone(Realm({"sites": {"a": {"hold": True}, "b": {}}}).route("a", "b"))
+
+    def test_heroes_start_where_they_are_put_and_formulas_read_those_at_the_hold(self):
+        r = land(values={"watch": {"formula": "1 + might + voice", "show": True}})
+        self.assertEqual(sorted(r.state["heroes"]), ["ilka", "sen"])
+        e = r.env()
+        self.assertEqual((e["heroes"], e["ilka"], e["ost"], e["might"], e["voice"], e["watch"]), (2, 1, 0, 3, 0, 4))
+        self.assertEqual((e["at_hold"], e["at_ford"], e["seen_ford"], e["seen_cave"]), (1, 1, 1, 0))
+        r.do({"set": "sung"}, [])
+        self.assertEqual(r.env()["seen_cave"], 1)
+
+    def test_a_hero_is_sent_walks_and_does_the_task(self):
+        r = land()
+        self.assertEqual(r.send("sen", "fen", "clear"), (False, "Too strong for one so green."))
+        self.assertEqual(r.send("ilka", "cave"), (False, "There is no such place."))
+        self.assertEqual(r.send("ilka", "fen", "dance"), (False, "There is no such thing to do there."))
+        self.assertEqual(r.send("ilka", "fen", "clear"), (True, "Ilka goes to the Fen to clear: 4 seasons."))
+        self.assertEqual(r.env()["might"], 0)                    # she is not at the hold
+        for _ in range(3):
+            r.end_season()
+        self.assertEqual(r.state["heroes"]["ilka"]["at"], "ford")
+        news = r.end_season()
+        self.assertIn(("The fen is quiet.", "success"), news)
+        h = r.state["heroes"]["ilka"]
+        self.assertEqual((h["at"], h["path"], h["task"], h["deeds"], h["mount"]), ("fen", [], None, 1, "strider"))
+        self.assertEqual(r.state["sites"]["fen"]["done"], ["clear"])
+        self.assertEqual(r.env()["cleared"], 1)
+        self.assertEqual(r.send("ilka", "fen", "clear"), (False, "That is done."))
+        self.assertEqual(r.trip("ilka", "hold"), 3)              # the strider halves the fen road
+        self.assertEqual(r.open_tasks("ilka"), [("fen", "fish")])
+
+    def test_a_task_can_fail_and_hurt_and_deeds_raise_the_level(self):
+        r = land()
+        r.state["heroes"]["ilka"]["at"] = "fen"
+        self.assertEqual(r.send("ilka", "fen", "fish")[1], "Ilka stays at the Fen to fish.")
+        food = r.state["stocks"]["food"]
+        news = r.end_season()
+        self.assertIn("comes away from the Fen with nothing", " ".join(t for t, _ in news))
+        h = r.state["heroes"]["ilka"]
+        self.assertEqual((h["at"], h["hurt"]), ("hold", 1))
+        self.assertLess(r.state["stocks"]["food"], food + r.flows()["food"])
+        self.assertIn("mending", r.send("ilka", "ford")[1])
+        self.assertIn(("Ilka is fit again.", "success"), r.end_season())
+        r.deed("ilka", [])
+        news = []
+        r.deed("ilka", news)
+        self.assertEqual((r.level("ilka"), r.stat("ilka", "might"), r.stat("ilka", "voice")), (2, 4, 0))
+        self.assertEqual(news, [("Ilka is Rider 2 now.", "success")])
+
+    def test_a_hero_joins_by_an_effect(self):
+        r = land()
+        r.do({"set": "sung"}, [])
+        r.state["heroes"]["sen"]["at"] = "cave"
+        r.send("sen", "cave", "sing")
+        r.end_season()
+        self.assertEqual(r.state["heroes"]["ost"]["at"], "hold")
+        self.assertEqual(r.env()["ost"], 1)
+
+    def test_a_walking_threat_goes_a_step_a_season_and_comes_to_the_hold(self):
+        r = land()
+        r.do({"threat": "boars"}, [])
+        c = r.state["coming"][0]
+        self.assertEqual((c["site"], c["to"], c["path"], c["at"]), ("fen", "hold", ["ford", "hold"], 4))
+        text = " ".join(l[1] for l in R.status_lines(r) if l[0] == "text")
+        self.assertIn("Boars: strength 3, in 5 seasons. Watch 1 - no hope of holding. From the Fen; "
+                      "Sen at the Ford: sure to hold.", text)
+        r.send("sen", "hold")                                # out of its way
+        r.end_season()
+        r.end_season()
+        self.assertEqual((r.state["coming"][0]["site"], r.state["coming"][0]["path"]), ("ford", ["hold"]))
+        r.end_season()
+        self.assertEqual(r.state["people"], 4)                   # not yet
+        news = r.end_season()
+        self.assertEqual(r.state["coming"], [])
+        self.assertIn("Boars broke in.", [t for t, _ in news])
+        self.assertEqual(r.state["fought"], [["boars", 0]])
+
+    def test_heroes_in_its_way_stop_it_or_are_carried_home(self):
+        r = land()
+        r.do({"threat": "boars"}, [])
+        food = r.state["stocks"]["food"]
+        r.end_season()
+        news = r.end_season()                                # at the ford: Sen's voice counts twice
+        self.assertIn(("Boars: stopped at the Ford by Sen.", "success"), news)
+        self.assertEqual((r.state["coming"], r.state["fought"], r.state["heroes"]["sen"]["deeds"]), ([], [["boars", 1]], 1))
+        self.assertGreater(r.state["stocks"]["food"], food - 8)
+        r = land()
+        r.do({"threat": "crows"}, [])
+        self.assertIn("bound for the Ford, in 3 seasons. From the Fen; Sen at the Ford: no hope of holding.",
+                      " ".join(l[1] for l in R.status_lines(r) if l[0] == "text"))
+        r.end_season()
+        news = r.end_season()
+        self.assertIn(("Sen cannot hold crows at the Ford, and is carried home.", "combat"), news)
+        self.assertEqual((r.state["heroes"]["sen"]["at"], r.state["heroes"]["sen"]["hurt"]), ("hold", 3))
+        self.assertEqual((r.state["coming"], r.env()["crowed"]), ([], 1))    # it reached what it came for
+        self.assertEqual(r.exposure(), 0.0)
+
+    def test_the_same_seed_plays_the_same_and_a_save_holds_the_heroes(self):
+        a, b = land(5), land(5)
+        for r in (a, b):
+            r.send("ilka", "fen", "clear")
+            r.do({"threat": "boars"}, [])
+            for _ in range(5):
+                r.end_season()
+        self.assertEqual(a.state_hash(), b.state_hash())
+        again = Realm(a.spec, "hold", 5, json.loads(json.dumps(a.state)))
+        self.assertEqual(again.state_hash(), a.state_hash())
+        old = hold().state                                   # a save from before the realm had a land
+        self.assertEqual(Realm(a.spec, "hold", 1, old).state["heroes"], {})
+
+    def test_the_steward_sends_a_hero_where_it_pays(self):
+        r = land(score="people * 10 + wood")
+        did = R.tend(r)
+        self.assertIn("send ilka fen clear", did)
+        self.assertEqual(r.state["heroes"]["ilka"]["path"], ["ford", "fen"])
+
+    def test_what_is_wrong_with_a_land_is_said(self):
+        self.assertEqual(R.problems(Data({"hold": dict(HOLD, **LAND)})), [])
+        bad = copy.deepcopy(dict(HOLD, **LAND))
+        bad["sites"]["ford"]["roads"] = {"moon": 1, "hold": 0}
+        bad["sites"]["isle"] = {"tasks": {"dig": {"if": "spade", "do": [{"hero": "nobody"}, {"mount": {"who": "horse"}}]}}}
+        bad["sites"]["wall"] = {"hold": True}
+        bad["heroes"]["ilka"]["at"] = "nowhere"
+        bad["mounts"]["strider"]["ground"] = ["sand"]
+        bad["threats"]["boars"]["from"] = "sea"
+        text = "\n".join(R.problems(Data({"hold": bad})))
+        for part in ("one site should be the hold", "road to 'moon', which is not another site",
+                     "road to 'hold' should take a whole number of seasons", "site 'isle' cannot be reached",
+                     "task 'dig' if reads spade", "brings the hero 'nobody'", "gives the mount 'horse'",
+                     "'wall' is both a work and a site", "hero 'ilka' starts at 'nowhere'",
+                     "knows the ground 'sand'", "threat 'boars' from 'sea' is not a site"):
+            self.assertIn(part, text)
+
+
 class CheckTests(unittest.TestCase):
     def test_the_starter_and_the_hold_have_no_problems(self):
         self.assertEqual(GameData(STARTER).validate(), [])
@@ -386,6 +557,31 @@ class PlayTests(unittest.TestCase):
             self.assertIn("Huts: built.", text)
             if not uni:
                 self.assertTrue(text.isascii(), [c for c in text if ord(c) > 127][:5])
+
+    def test_heroes_at_the_prompt(self):
+        def change(blob):
+            blob["ford"].update(copy.deepcopy(LAND))
+            blob["ford"]["threats"] = {k: v for k, v in blob["ford"]["threats"].items()}
+            del blob["ford"]["sites"]["cave"]
+
+        def threats(blob):
+            change(blob)
+            blob["ford"]["threats"]["boars"] = dict(LAND["threats"]["boars"], called=False, chance=1)
+        folder = self.game({"realms.json": threats})
+        self.assertEqual(GameData(folder).validate(), [])
+        for width, uni in ((100, True), (40, False)):
+            s = Session(folder, ["help", "heroes", "map", "send ilka fen clear", "send sen nowhere", "send bob fen",
+                                 "send sen fen dance", "recall sen", "e", "1", "look"], seed=3, width=width, unicode=uni)
+            text = s.run()
+            self.assertLessEqual(max(visible_len(l) for l in text.splitlines()), width, (width, uni))
+            flat = " ".join(text.split())
+            for part in ("send hero place [task]", "Ilka (Rider 1) at the Hold", "Ilka: might 3.",
+                         "the Fen (lair) - roads: the Ford 2", "Ilka goes to the Fen to clear: 4 seasons.",
+                         "There is no such place.", "Say who, where, and what for", "no such thing to do at the Fen",
+                         "Sen goes to the Hold: 2 seasons.", "on the road to the Fen, 3 seasons: clear",
+                         "Boars: strength 3, in 4 seasons. Watch 1 - no hope of holding. From the Fen."):
+                self.assertIn(part, flat, (width, part))
+            self.assertEqual(s.world.vars["realms"]["ford"]["heroes"]["ilka"]["path"], ["ford", "fen"])
 
     def test_orders_at_the_prompt(self):
         s = Session(os.path.join("templates", "realm"),

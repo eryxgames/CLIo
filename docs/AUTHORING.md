@@ -3536,6 +3536,7 @@ go), `length`; `season` and `tide` (numbers from 0) and each season's and tide l
 | `works` | Below. |
 | `orders` | How many of each order a season: `{"build": 1, "find": 1}`. |
 | `events`, `threats` | Below. |
+| `sites`, `heroes`, `mounts` | A land and those who cross it: below. |
 | `win_if`, `fail_if` | Formulas looked at when a season ends; `win_text`, `fail_text` say why. A realm also falls when no one is left (`empty_text`), and stands when its last season has passed (`end_text`). |
 | `score` | What it is worth: the scene's game gets it as the variable `realm_score` (and `seasons`), for [scores and records](#game-modes-scores-and-records). The steward plays for it. |
 | `on_won`, `on_lost` | The game's [effects](#conditions-and-effects) when it ends (a scene's `on_realm_won`, `on_realm_lost`, `on_realm_quit` come first). None: the game is won (`won_text`) or lost (`lost_text`); left: the game ends. |
@@ -3557,6 +3558,8 @@ once, with the `find` order: its name reads 1 in formulas from then on.
 | `{"people": -1}`, `{"work": {"fields": -1}}` | people come or go; works rise or fall |
 | `{"set": "flag"}`, `{"clear": "flag"}` | a flag: its name reads 1 in formulas while it is set |
 | `{"threat": "wolves"}` | the threat is sighted now |
+| `{"hero": "vey"}` | a hero of `heroes` joins, at the hold |
+| `{"mount": {"ilka": "scarab"}}` | a hero gets a mount (`"who"`: the hero whose task or fight this is; `""`: none) |
 | `{"if": "food < people", "then": [...], "else": [...]}`, `{"random": [[...], [...]]}` | control |
 | `{"win": "text"}`, `{"lose": "text"}` | the realm ends |
 | `{"game": [...]}` | the game's own [effects](#conditions-and-effects): give an item, set a flag, start a quest, go to a scene |
@@ -3574,6 +3577,47 @@ sighting and the coming: 1; 0 comes at once); `against` (what meets it: a value 
 coming the page shows its strength, the defence as it stands and the odds in words. `text`
 (sighted), `held_text` and `on_held`, `lost_text` and `on_lost`.
 
+**Sites, roads and heroes.** A realm can have a land: `sites`, one of them the hold (`"hold":
+true`), joined by `roads` - `"roads": {"ford": 2}` on either end is a road of two seasons both
+ways; `{"seasons": 2, "ground": "fen"}` says what ground it crosses. A site has a `name`, a
+`kind` (a word shown on the map), `if` (a formula: until it holds the site is not seen, and
+nobody can be sent there) and `tasks`. **Heroes** are the pieces that move: each has a `name`, a
+`title`, `text`, `"start": true` (else an effect brings him), `at` (a site: the hold unless
+said), a `mount`, and strengths under any names - `"might": 3, "flux": 2`.
+
+```json
+"sites": {
+  "hold": {"name": "the Hold", "hold": true},
+  "fen": {"name": "the Fen", "kind": "lair", "roads": {"hold": {"seasons": 2, "ground": "fen"}},
+          "tasks": {"clear": {"name": "Clear", "chance": "clamp((might - 2) / 4, 0.1, 0.9)", "hurt": 2,
+                              "say": "The fen is quiet.", "do": [{"set": "cleared", "stock": {"food": 6}}]}}}},
+"mounts": {"strider": {"name": "Strider", "ground": ["fen"]}},
+"heroes": {"ilka": {"name": "Ilka", "title": "Rider", "start": true, "might": 3, "mount": "strider"}},
+"threats": {"boars": {"if": "not cleared", "chance": 0.3, "from": "fen", "strength": "3 + turn / 6", "field": "might"}}
+```
+
+A hero is sent with `send ilka fen clear` (or `send ilka fen`, to stand there; `recall ilka`): he
+walks the quickest roads, a road's seasons to each site, and does the task when he arrives. A
+**task** has `name`, `text`, `if` (and `if_text`), `seasons` (it takes so many more once he is
+there), `chance` (1 unless said), `say` and `do` (effects) when it comes off, `fail_say` and
+`fail` when it does not, `hurt` (failing sends him home to mend so many seasons), and `"once":
+false` if it can be done again. A **mount** halves, rounded up, the roads over the `ground` it
+knows. Every two deeds - tasks done, threats stopped - raise a hero's level, to 5, and each level
+adds one to each strength he has.
+
+In formulas each strength's name (`might`, `flux`) is the sum over the heroes **standing at the
+hold** - so `"watch": "1 + 3 * wall + might"` counts those who stayed home - and, inside a task
+or a fight in the field, of the heroes doing it. Also `heroes` (how many), each hero's id (1 once
+he has joined), `level`, `at_<site>` (heroes standing there) and `seen_<site>`.
+
+A threat with `"from": "site"` **walks**: sighted at its lair, it goes a road a season at a time
+to the hold - or to `"to": "site"`, where `on_reached` (and `reached_text`) happens. The page
+says where it is and when it comes. Heroes standing at a site it enters meet it there: their
+`field` (a formula; `might` unless said) against its strength, with the odds told as the hold's
+are. Stopped, it is gone (`met_text`, `on_met` - or `on_held`); if not, they are carried home
+hurt (`hurt`: 2 seasons; `broke_text`) and it walks on. `map` lists the sites that are seen, their
+roads, who and what is at each and what can be done there; `heroes` lists the heroes.
+
 **Playing it.** Orders are typed: `end` (`e`), `build` and `find` (alone: the list, with what
 each costs and why not now; then a name or its number), `put 3 fields` (or `fields 3`, `fields
 +1`), `works`, `sky`, `news`, `save`, `load`, `quit`, and `steward 4` - the steward plays four
@@ -3584,7 +3628,8 @@ season and what is rolled for, so the same orders play the same years (`--seed`)
 
 **The steward** plays a realm by trying hands and orders on copies whose luck is not the luck to
 come, a year ahead, for the `score` - less what the threats would cost the realm as it then
-stands, with a little for what is in store towards the works it could build. It is a plain
+stands, with a little for what is in store towards the works it could build. A hero with nothing
+to do it sends where that pays. It is a plain
 player, not a good one: a realm it keeps standing most of the time can be played. It says how a
 realm stands over some seeds, and `--level ID` starts a game in the scene that plays realm ID:
 

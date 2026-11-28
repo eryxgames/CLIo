@@ -251,6 +251,8 @@ class View:
             lamps = [lm for lm in wd.get("lamps") or [] if isinstance(lm, dict)]
             return max(1, len(_flow([len(str(lm.get("label", ""))) + 2 for lm in lamps], w, 2)))
         if "text" in wd:
+            if wd.get("letters") and _letters(_fill(wd.get("text"), env), w):
+                return 3
             return max(1, len(_lines(_fill(wd.get("text"), env), w)))
         if "functions" in wd:
             return max(1, len(self._listed(wd)))
@@ -354,6 +356,11 @@ class View:
                 i += count
         elif kind == "text":
             col = TONES.get(wd.get("tone")) or (hi if wd.get("bright") else ink)
+            big = _letters(_fill(wd.get("text"), env), w) if wd.get("letters") and uni and h >= 3 else None
+            for i, line in enumerate(big or ()):         # in letters of heavy lines, three rows high
+                cv.put(x + ((w - len(line)) // 2 if wd.get("align") == "center" else 0), y + i, line, col)
+            if big:
+                return
             for i, line in enumerate(_lines(_fill(wd.get("text"), env), w)[:h]):
                 cv.put(x + ((w - len(line)) // 2 if wd.get("align") == "center" else 0), y + i, line, col)
         elif kind == "plot":
@@ -571,6 +578,13 @@ def below(wire, z):
             verts.append((lo[0] + (hi[0] - lo[0]) * k, lo[1] + (hi[1] - lo[1]) * k, z))
             edges.append((a if pa[2] <= z else b, len(verts) - 1))
     return vector.Wire(verts, edges, (), wire.colour)
+
+
+def _letters(text, w):
+    """A text in the banner's line letters (three rows), or None when it is too wide for ``w`` or empty."""
+    from .banner import line_rows
+    rows, owner = line_rows(" ".join(str(text)))          # a space between the letters, as a title has
+    return rows if text and len(owner) <= w else None
 
 
 def _lines(text, w):

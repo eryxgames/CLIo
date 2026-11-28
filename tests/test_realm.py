@@ -568,6 +568,63 @@ class LandTests(unittest.TestCase):
         self.assertIn("THE HOLD", out)
         self.assertIn("◆ Ilka", out)
 
+    def test_a_realms_screen_says_names_shows_letters_and_can_be_wide(self):
+        def change(blob):
+            blob["ford"].update(copy.deepcopy(LAND))
+            del blob["ford"]["sites"]["cave"]
+            blob["ford"]["panels"] = {"lines": 9, "width": 100, "rows": [
+                {"size": 5, "title": "{name:ilka} OF {name:fen}", "widgets": [{"text": "{name:ilka}", "letters": True}]},
+                {"widgets": [{"text": "NEXT {tide_next:.0f} AFTER {tide_after:.0f} FOOD {food:.0f}"}]}]}
+        folder = PlayTests.game(self, {"realms.json": change})
+        self.assertEqual(GameData(folder).validate(), [])
+        wide = Session(folder, ["name ilka Bo", "look"], seed=3, width=120).run()
+        self.assertIn("─ Ilka OF the Fen ─", wide)
+        self.assertIn("╻  ╻    ╻┏   ┏━┓", wide)                          # I L K A in line letters, a space between
+        self.assertIn("─ Bo OF the Fen ─", wide)                       # the name is the one she has now
+        self.assertIn("┏┓   ┏━┓", wide)
+        self.assertEqual(max(visible_len(l) for l in wide.splitlines() if "─ Bo OF" in l), 100)
+        narrow = Session(folder, ["look"], seed=3, width=70).run()
+        self.assertLessEqual(max(visible_len(l) for l in narrow.splitlines()), 70)
+        r = hold()
+        e = r.env()
+        self.assertEqual((e["tide_next"], e["tide_after"]), (float(r.tide(1)), float(r.tide(2))))
+        self.assertEqual(Realm(dict(HOLD, tides=dict(HOLD["tides"], forecast=0)), "hold").env()["tide_next"], -1)
+
+    def test_a_hero_steps_out_of_the_people_when_something_goes_well(self):
+        spec = copy.deepcopy(LAND)
+        spec["heroes"]["ost"]["rise"] = [{"on": "held", "of": "wolves", "say": "{Name:ost} held the gate.",
+                                          "do": [{"stock": {"food": 1}}]}]
+        spec["heroes"]["ana"] = {"name": "Ana", "voice": 1, "rise": {"on": ["built", "feast"], "of": "wall", "chance": 1}}
+        spec["heroes"]["bo"] = {"name": "Bo", "might": 1, "rise": {"on": "task", "if": "cleared", "chance": 0}}
+        spec["heroes"]["cy"] = {"name": "Cy", "might": 1, "rise": {"on": "feast"}}
+        spec["sites"]["fen"]["tasks"]["fish"]["fail"].append({"rise": "feast"})
+        r = land(**spec)
+        r.state["stocks"].update(stone=20, wood=20)
+        self.assertEqual(r.build("gate")[1], "Gate: built.")                 # not the work it waits for
+        r.state["used"] = {}
+        self.assertIn("Ana steps out from among the people.", r.build("wall")[1])
+        self.assertEqual(sorted(r.state["heroes"]), ["ana", "ilka", "sen"])
+        news = []
+        r.do({"rise": "feast"}, news)                                        # an occasion of the realm's own
+        self.assertEqual((news, "cy" in r.state["heroes"]), ([("Cy steps out from among the people.", "success")], True))
+        r.do({"threat": "wolves"}, [])
+        r.state["coming"][0]["strength"] = 0.1
+        news = []
+        while r.state["coming"]:
+            news += r.end_season()
+        self.assertIn(("Ost held the gate.", "success"), news)
+        self.assertEqual(r.state["heroes"]["ost"]["at"], "hold")
+        r2 = land(roster=2, **spec)                                          # no room in the roster
+        r2.state["stocks"].update(stone=20, wood=20)
+        self.assertEqual(r2.build("wall")[1], "Wall: built.")
+        self.assertNotIn("ana", r2.state["heroes"])
+        self.assertEqual(R.problems(Data({"hold": dict(HOLD, **spec)})), [])
+        bad = copy.deepcopy(dict(HOLD, **spec))
+        bad["heroes"]["ost"]["rise"] = [{"on": "moon", "of": "ghost", "chance": "luck"}, "soon"]
+        text = "\n".join(R.problems(Data({"hold": bad})))
+        for part in ("rise 1 waits for 'moon'", "rise 1 is of 'ghost'", "rise 1 chance reads luck", "rise 2 should be an object"):
+            self.assertIn(part, text)
+
     def test_what_is_wrong_with_a_land_is_said(self):
         self.assertEqual(R.problems(Data({"hold": dict(HOLD, **LAND)})), [])
         bad = copy.deepcopy(dict(HOLD, **LAND))
@@ -670,6 +727,33 @@ class PlayTests(unittest.TestCase):
                          "Boars: strength 3, in 4 seasons. Watch 1 - no hope of holding. From the Fen."):
                 self.assertIn(part, flat, (width, part))
             self.assertEqual(s.world.vars["realms"]["ford"]["heroes"]["ilka"]["path"], ["ford", "fen"])
+
+    def test_the_games_own_texts_say_names_by_id(self):
+        from engine.ui import put_names
+        self.assertEqual(put_names("{Name:a} and {name:b}, {key}x{/}", {"a": "the wend"}.get),
+                         "The wend and {name:b}, {key}x{/}")
+
+        def realm(blob):
+            blob["ford"].update(copy.deepcopy(LAND))
+            del blob["ford"]["sites"]["cave"]
+            blob["ford"]["intro"] = ["{Name:river} runs low. {name:ilka} watches {name:ford}."]
+
+        def scenes(blob):
+            blob[0]["description"] = "By {name:river}, {name:ilka} keeps watch over {name:fen}."
+
+        def config(blob):
+            blob["words"] = {"river": "the Wend"}
+        folder = self.game({"realms.json": realm, "scenes.json": scenes, "game.json": config})
+        data = GameData(folder)
+        self.assertEqual(data.validate(), [])
+        self.assertIn("river", data.own_names())
+        flat = " ".join(Session(folder, ["look"], seed=3).run().split())
+        self.assertIn("By the Wend, Ilka keeps watch over the Fen.", flat)
+        self.assertIn("The Wend runs low. Ilka watches the Ford.", flat)
+        bad = self.game({"realms.json": realm, "scenes.json": scenes})       # nothing is called river now
+        text = "\n".join(GameData(bad).validate())
+        self.assertIn("scenes: a text says {name:river}, and nothing has that id", text)
+        self.assertIn("realm 'ford': a text says {Name:river}, and nothing is called 'river'", text)
 
     def test_orders_at_the_prompt(self):
         s = Session(os.path.join("templates", "realm"),

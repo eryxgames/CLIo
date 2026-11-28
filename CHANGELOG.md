@@ -24,6 +24,14 @@ Notable changes to CLIo. Versions follow [semantic versioning](https://semver.or
   `words`, so a name is written in one place; `--check` says when nothing has the id.
 - **Heroes named by the player** (`name ilka Kara`), and **names that are earned**: `named_at`
   and `call` - at that level the hero takes his name, and the player is asked for another.
+- **Names by id in every text**: `{name:id}` and `{Name:id}` work in all the game's texts
+  (scenes, dialogues, story texts, menus), from the game's own `words` in `game.json`, its
+  characters, items and scenes, and its realms; `--check` says when nothing has the id.
+- **Heroes out of the people**: a hero's `rise` lets him step out when a threat is held or met,
+  a work built, a finding found, a task done, a stock full, the people grown, or on an occasion
+  an effect names (`{"rise": "feast"}`); past `"roster"` heroes nobody else rises.
+- A realm's panels say names by id, can be wider than the text (`"width"`), and a text widget
+  can be in line letters (`"letters": true`); `tide_next` and `tide_after` are the tide ahead.
 
 
 ### Added

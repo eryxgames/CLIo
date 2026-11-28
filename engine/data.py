@@ -272,9 +272,47 @@ class GameData:
             sc["characters"] = [c for c in sc["characters"] if c in self.characters]
 
     # ------------------------------------------------------------------ #
+    def own_names(self):
+        """The ids a text can name with ``{name:id}`` whatever is being played: the game's words, its
+        characters, items and scenes."""
+        words = self.config.get("words")
+        return set(words if isinstance(words, dict) else ()) | set(self.characters or ()) | set(self.items or ()) \
+            | set(self.scenes or ())
+
+    def unnamed(self):
+        """Texts that name an id nothing has: ``[(where, "{name:id}")]``. A realm's own file is the realm's to check."""
+        import json
+        from .ui import NAMED
+        known = self.own_names()
+        realms = getattr(self, "realms", None) or {}
+        if realms:
+            from .realm import Realm
+            for rid, spec in realms.items():
+                if isinstance(spec, dict):
+                    r = Realm(spec, rid)
+                    known |= {k for t in (r.heroes, r.sites, r.mounts, r.stocks, r.works, r.values, r.threats) for k in t}
+                    known |= set(spec.get("words") if isinstance(spec.get("words"), dict) else ())
+        out = []
+        for where, blob in (("game.json", self.config), ("scenes", self.scenes), ("items", self.items),
+                            ("characters", self.characters), ("texts", self.texts),
+                            ("dialogues", getattr(self, "dialogues", None)), ("quests", getattr(self, "quests", None))):
+            try:
+                text = json.dumps(blob, default=str)
+            except (TypeError, ValueError):
+                continue
+            for kind, key in sorted(set(NAMED.findall(text))):
+                if key not in known:
+                    out.append((where, "{%s:%s}" % (kind, key)))
+        return out
+
     def validate(self):
         """Return a list of human-readable problems found in the data."""
         problems = []
+        if self.config.get("words") is not None and not isinstance(self.config["words"], dict):
+            problems.append("game.json: words should be an object of ids and names")
+        for where, what in self.unnamed():
+            problems.append("%s: a text says %s, and nothing has that id (game.json words, a character, an item, "
+                            "a scene, or a realm's names)" % (where, what))
         if self.scenes and self.initial_scene not in self.scenes:
             problems.append("initial_scene '%s' does not exist" % self.initial_scene)
         for sid, sc in self.scenes.items():

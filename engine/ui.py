@@ -22,8 +22,27 @@ _NOISE = "▓▒░#%&$?/\\<>=+*"
 _FRAME_CHARS = set("".join(FRAMES.values()))
 
 
+NAMED = re.compile(r"\{(name|Name):([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+def put_names(text, lookup):
+    """A text with each ``{name:id}`` replaced by what ``lookup(id)`` gives (``{Name:id}``: with a capital).
+    An id nothing has is left as it is written."""
+    if not lookup or "{" not in text:
+        return text
+
+    def put(m):
+        got = lookup(m.group(2))
+        if got is None:
+            return m.group(0)
+        got = str(got)
+        return got[:1].upper() + got[1:] if m.group(1) == "Name" else got
+    return NAMED.sub(put, text)
+
+
 class UI:
     def __init__(self, term, theme, audio=None):
+        self.names = None                            # the game's: an id -> the name it has now, or None
         self.term = term
         self.theme = theme
         self.audio = audio
@@ -76,8 +95,8 @@ class UI:
         return self.term.paint(text, self.theme.color(role) if role in self.term.roles else role)
 
     def fmt(self, text, role="default"):
-        """Markup -> ANSI, with the role's colour as the base."""
-        return self.term.markup(str(text), self.theme.color(role))
+        """Markup -> ANSI, with the role's colour as the base. Names said by id (``{name:id}``) are put in."""
+        return self.term.markup(put_names(str(text), self.names), self.theme.color(role))
 
     def wrap(self, text, role="default", width=None, indent="", subsequent_indent=None):
         width = width or self.width

@@ -257,7 +257,15 @@ Effects (one dict may hold several; they run in order):
 | `{"deepen": true}` | builds the next floor of an [endless dungeon](#endless-dungeons) (the generator does this itself) |
 | `{"if": cond, "then": [...], "else": [...]}`, `{"random": [[...], [...]]}` | control |
 
-`$player` in any text is replaced by the player's name.
+`$player` in any text is replaced by the player's name, `$class` by the class, `$var.NAME` by a
+variable.
+
+**Names by id.** `{name:id}` in any text the game shows - a scene's description, a dialogue, a
+story text, a menu - is replaced by the name that id has: one of the game's own `words`
+(`"words": {"river": "the Wend"}` in `game.json`), a character, an item, a scene, or what a
+[realm](#realms-strategy-by-turns) calls it (a hero as he is named now, a site, a work). `{Name:id}`
+gives it a capital. So a name is written in one place and can be changed there. `--check` says
+when a text names an id nothing has.
 
 ## Dialogue trees
 
@@ -3623,12 +3631,30 @@ roads, who and what is at each and what can be done there; `heroes` lists the he
 **Names.** Nothing a player reads is in the engine but plain sentences; every name is the
 realm's. So that a name is written once, a realm's texts say names **by id**: `{name:ilka}` is
 that hero as he is called now, `{name:fen}` the site (`{Name:fen}` with a capital), and so for
-works, stocks, values, threats, mounts and the realm's own `words`; `{who}` in a task's or a
-walking threat's texts is whoever is doing it. `--check` says when a text names an id nothing
+works, stocks, values, threats, mounts, the realm's own `words`, and then the game's (its `words`,
+characters, items, scenes); `{who}` in a task's or a walking threat's texts is whoever is doing it.
+A realm's `panels` say names the same way, in titles and texts. `--check` says when a text names an id nothing
 has. The player may name a hero (`name ilka Kara`; `"rename": false` forbids it), and a hero can
 **earn** his name: `"named_at": 2` with `"call": "the ring-child"` - he goes by that until he
 reaches the level, then takes his `name` (`named_text` says it), and at the prompt the player is
 asked for another (`name_prompt`).
+
+**Heroes out of the people.** A hero who is not with the hold yet can step out of the people when
+something goes well. His `rise` is a rule, or a list of them:
+
+```json
+"gram": {"name": "Gram", "title": "Warden", "might": 4,
+         "rise": [{"on": "held", "of": "wolves", "say": "{Name:gram} held the gate."},
+                  {"on": ["built", "feast"], "if": "wall >= 1", "chance": 0.2}]}
+```
+
+`on` is one or more of: `held` (a threat broke on the hold), `met` (heroes stopped one on the
+road), `built` (a work), `found` (a finding), `task` (a hero's task done), `full` (a stock reached
+its cap), `grown` (the people grew) - or an occasion of the realm's own, which an effect names:
+`{"rise": "feast"}`. `of` narrows it to a threat, work, task or stock; `if` and `chance` (1 unless
+said) are formulas; `say` and `do` are what is told and what happens. One hero rises at a time, in
+the order they are written; once the realm has `"roster": 5` heroes nobody else rises (an effect's
+`hero` still joins).
 
 **The land on the screen.** In a realm's `panels` the widget `{"map": true}` draws the land:
 each site a box where its `"at": [across, down]` puts it (parts of a hundred), with its `sign`
@@ -3636,6 +3662,10 @@ each site a box where its `"at": [across, down]` puts it (parts of a hundred), w
 under it; roads as lines; heroes (◆) and walking threats (▲ and their strength) where they
 stand or how far along a road they are. A site not seen yet with `"rumour": true` is drawn
 faint, its road in dots, `rumour_text` under it. Boxes that would overlap are moved apart.
+`"width": 110` in the panels lets the screen be wider than the text, up to that many columns where
+the terminal has them. A text widget with `"letters": true` is drawn in letters of heavy lines,
+three rows high, where it fits. `tide_next` and `tide_after` are the tide read ahead as numbers
+(0 the first level; -1 when it is not told yet), for lamps and texts.
 
 **Playing it.** Orders are typed: `end` (`e`), `build` and `find` (alone: the list, with what
 each costs and why not now; then a name or its number), `put 3 fields` (or `fields 3`, `fields

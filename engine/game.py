@@ -3,6 +3,7 @@
 """The game: world + renderer + audio + parser, and the turn loop that binds them."""
 from __future__ import annotations
 
+import copy
 import os
 import re
 import time
@@ -38,6 +39,7 @@ class Game(Actions):
         self.settings.update(self.data.config.get("settings", {}))
         self.settings.update(settings or {})
         self.ui = UI(self.term, load_theme(self.data.theme, self.data.dir))
+        self.ui.names = self.word
         self.audio = audio if audio is not None else Audio(self.data.dir, self.data.songs, self.data.sounds)
         self.audio.game_dir = self.data.dir
         self.audio.music_sound = self.data.config.get("music_sound") or "chip"
@@ -168,6 +170,29 @@ class Game(Actions):
     # ------------------------------------------------------------------ #
     # text helpers
     # ------------------------------------------------------------------ #
+    def word(self, key, realms=True):
+        """A name by its id, for texts that say ``{name:id}``: one of the game's ``words`` (game.json), a
+        character, an item, a scene - or what a realm calls it (a hero as he is named now, a site, a
+        realm's own words). None if nothing has the id."""
+        words = self.data.config.get("words")
+        if isinstance(words, dict) and key in words:
+            return str(words[key])
+        for table in (self.data.characters, self.data.items, self.data.scenes):
+            entry = (table or {}).get(key)
+            if isinstance(entry, dict) and entry.get("name"):
+                return str(entry["name"])
+        if realms:
+            from .realm import Realm
+            world = getattr(self, "world", None)
+            kept = world.vars.get("realms") if world is not None else None
+            for rid, spec in (getattr(self.data, "realms", None) or {}).items():
+                if isinstance(spec, dict):
+                    state = kept.get(rid) if isinstance(kept, dict) and isinstance(kept.get(rid), dict) else None
+                    got = Realm(spec, rid, 1, copy.deepcopy(state) if state else None).word(key)
+                    if got is not None:
+                        return got
+        return None
+
     def subst(self, text):
         if isinstance(text, str) and "$" in text:
             p = self.world.player

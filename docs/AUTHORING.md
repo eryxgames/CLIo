@@ -3546,6 +3546,8 @@ go), `length`; `season` and `tide` (numbers from 0) and each season's and tide l
 | `events`, `threats` | Below. |
 | `sites`, `heroes`, `mounts` | A land and those who cross it: below. |
 | `workings`, `gear` | What a hero does by his art at home, and things made and carried: below. |
+| `like` | Another realm's id: this realm is that one with its own keys laid over. Below. |
+| `endings` | The ways it can end well: below. |
 | `words` | Names of the realm's own, by id (`{"folk": "the Marsh folk"}`), for its texts to say: below. |
 | `rename` | `false`: the player may not name heroes. |
 | `win_if`, `fail_if` | Formulas looked at when a season ends; `win_text`, `fail_text` say why. A realm also falls when no one is left (`empty_text`), and stands when its last season has passed (`end_text`). |
@@ -3704,6 +3706,26 @@ faint, its road in dots, `rumour_text` under it. Boxes that would overlap are mo
 the terminal has them. A text widget with `"letters": true` is drawn in letters of heavy lines,
 three rows high, where it fits. `tide_next` and `tide_after` are the tide read ahead as numbers
 (0 the first level; -1 when it is not told yet), for lamps and texts.
+
+**A realm like another.** `"like": "ford"` makes a realm a copy of another with its own keys laid
+over it: objects are merged key by key (so `"calendar": {"length": 88}` changes the length and
+keeps the seasons; `"works": {"mill": {"cost": {"stone": 2}}}` changes one cost of one work), lists
+and plain values are replaced, and `null` takes a key away (`"works": {"mill": null}`). A longer
+game, a harder one, another people starting in the same land: each is a few lines.
+
+**Endings.** When a realm has stood - its calendar run out, or `win_if` - the first of its
+`endings` whose `if` holds (one without `if` always does) is the one it came to:
+
+```json
+"endings": [
+  {"id": "league", "name": "The League", "if": "pact >= 2", "text": "Three holds, one wall.", "score": 60,
+   "won_text": "outro_league"},
+  {"id": "stood", "name": "The Hold", "text": "It stood."}]
+```
+
+Its `text` is the realm's last word, its `score` (a formula) is added to the realm's, `won_text`
+is the story text the game ends on (`on_won`: effects instead), and the flag `<realm>_<id>` is
+set and the variable `ending` holds its name. The steward's report counts the endings it reached.
 
 **Playing it.** Orders are typed: `end` (`e`), `build` and `find` (alone: the list, with what
 each costs and why not now; then a name or its number), `put 3 fields` (or `fields 3`, `fields

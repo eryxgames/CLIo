@@ -125,6 +125,9 @@ class GameData:
         self.skirmishes = load("skirmishes") or {}     # real-time strategy on a map (engine/rts.py)
         self.sims = load("sims") or {}                 # vehicles and systems in fixed steps (engine/sim.py)
         self.realms = load("realms") or {}             # turn-based strategy, a season at a time (engine/realm.py)
+        if isinstance(self.realms, dict) and any(isinstance(v, dict) and "like" in v for v in self.realms.values()):
+            from .realm import inherit
+            self.realms = inherit(self.realms)           # a realm that is "like" another has all of it, changed
         self.demo = load("demo") or {}                 # clips that play themselves (engine/demo.py)
         self.menus = load("menus") or {}               # the game's own menus (engine/menu.py)
         self.planets = load("planets") or {}           # worlds to look at (engine/viewer.py)

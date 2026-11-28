@@ -425,9 +425,10 @@ class Realm:
 
     def score(self, e=None):
         e = e or self.env()
+        extra = float(self.state.get("ending_score") or 0)
         if self.spec.get("score") is not None:
-            return self.f(self.spec["score"])(e)
-        return self.state["people"] * 10 + sum(self.state["stocks"].values())
+            return self.f(self.spec["score"])(e) + extra
+        return self.state["people"] * 10 + sum(self.state["stocks"].values()) + extra
 
     def worth(self):
         """How well it stands, for the steward: the score, and far less when it has fallen."""
@@ -1310,22 +1311,81 @@ class Realm:
                 s["result"], s["why"] = "lost", str(self.spec.get("fail_text") or "")
             elif self.spec.get("win_if") is not None and self.f(self.spec["win_if"])(e):
                 s["result"], s["why"] = "won", str(self.spec.get("win_text") or "")
+                self.close(e, "win_text")
             elif self.length and s["turn"] >= self.length:
                 s["result"], s["why"] = "won", str(self.spec.get("end_text") or "")
+                self.close(e, "end_text")
         s["news"] = [[t, r] for t, r in news][-12:]
         return news
 
     def folk_name(self):
         return str(self.folk.get("name") or "people")
 
+    def close(self, e, key):
+        """The realm has stood: which of its ``endings`` is this one? The first whose ``if`` holds (or that
+        has none) gives the last words and its ``score``, and its id is kept."""
+        s = self.state
+        for end in as_list(self.spec.get("endings")):
+            if isinstance(end, dict) and ("if" not in end or self.f(end["if"])(e)):
+                s["ending"] = str(end.get("id") or end.get("name") or "")
+                s["ending_score"] = float(self.f(end.get("score", 0))(e))
+                s["why"] = self.fill(end.get("text") or self.spec.get(key) or "")
+                return
+
+    def ending(self):
+        """The ending the realm came to (its object in ``endings``), or None."""
+        for end in as_list(self.spec.get("endings")):
+            if isinstance(end, dict) and str(end.get("id") or end.get("name") or "") == self.state.get("ending"):
+                return end
+        return None
+
     def stats(self):
         s = self.state
         return {"result": s["result"], "seasons": s["turn"], "people": s["people"], "score": int(round(self.score())),
+                "ending": s.get("ending") or "",
                 "held": sum(h for _, h in s.get("fought", [])), "lost": sum(1 - h for _, h in s.get("fought", []))}
 
     def state_hash(self):
         return hashlib.sha256(repr(sorted((k, repr(v)) for k, v in self.state.items() if k != "news"))
                               .encode("utf-8")).hexdigest()[:16]
+
+
+def merged(base, over):
+    """One realm laid over another: objects are merged key by key, anything else is replaced, and
+    ``null`` takes a key away."""
+    out = copy.deepcopy(base)
+    for k, v in over.items():
+        if v is None:
+            out.pop(k, None)
+        elif isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = merged(out[k], v)
+        else:
+            out[k] = copy.deepcopy(v)
+    return out
+
+
+def inherit(realms):
+    """Realms with every ``"like": "other"`` worked out: such a realm is the other one with its own keys
+    laid over (``merged``). One that is like nothing there is, or like itself in a circle, is left as it is
+    written, for ``--check`` to say."""
+    done = {}
+
+    def one(rid, seen=()):
+        if rid in done:
+            return done[rid]
+        spec = realms[rid]
+        base = spec.get("like") if isinstance(spec, dict) else None
+        if base is None or base not in realms or not isinstance(realms[base], dict) or base in seen or base == rid:
+            done[rid] = spec
+        else:
+            under = one(base, seen + (rid,))
+            if isinstance(under, dict) and "like" in under:      # the other is itself like nothing: say so of both
+                done[rid] = spec
+            else:
+                done[rid] = merged(under, {k: v for k, v in spec.items() if k != "like"})
+                done[rid]["like_of"] = base
+        return done[rid]
+    return {rid: one(rid) for rid in realms}
 
 
 def make(data, rid, seed=1, state=None):
@@ -2163,11 +2223,15 @@ def play_scene(game, scene):
     w.vars["seasons"] = stats["seasons"]
     if outcome == "won":
         w.flags["%s_won" % rid] = True
-        effects = scene.get("on_realm_won") or spec.get("on_won")
+        end = realm.ending() or {}
+        if end:
+            w.flags["%s_%s" % (rid, realm.state["ending"])] = True
+            w.vars["ending"] = str(end.get("name") or realm.state["ending"])
+        effects = end.get("on_won") or scene.get("on_realm_won") or spec.get("on_won")
         if effects:
             conditions.run(effects, game)
         else:
-            game.end_game("win", spec.get("won_text") or "outro_win")
+            game.end_game("win", end.get("won_text") or spec.get("won_text") or "outro_win")
     elif outcome == "lost":
         effects = scene.get("on_realm_lost") or spec.get("on_lost")
         if effects:
@@ -2200,6 +2264,8 @@ def problems(data):
         if not isinstance(spec, dict):
             out.append("%s should be an object" % where)
             continue
+        if "like" in spec:
+            out.append("%s: is like '%s', which is no other realm (or is like it in a circle)" % (where, spec["like"]))
         r = Realm(spec, rid)
         called = set()                                   # occasions of the realm's own: {"rise": "name"}
 
@@ -2482,6 +2548,21 @@ def problems(data):
         for key in ("win_if", "fail_if", "score"):
             if spec.get(key) is not None:
                 read(key, spec[key])
+        if spec.get("endings") is not None and not isinstance(spec["endings"], list):
+            out.append("%s: endings should be a list of endings" % where)
+        seen_ends = set()
+        for n, end in enumerate(as_list(spec.get("endings")) if isinstance(spec.get("endings"), list) else ()):
+            what = "ending %d" % (n + 1)
+            if not isinstance(end, dict) or not (end.get("id") or end.get("name")):
+                out.append("%s: %s should be an object with an id" % (where, what))
+                continue
+            eid = str(end.get("id") or end.get("name"))
+            if eid in seen_ends:
+                out.append("%s: two endings are called '%s'" % (where, eid))
+            seen_ends.add(eid)
+            for key in ("if", "score"):
+                if key in end:
+                    read("%s %s" % (what, key), end[key])
         if not r.length and spec.get("win_if") is None and spec.get("fail_if") is None:
             out.append("%s: it never ends: give the calendar a length, or a win_if or fail_if" % where)
     for sid, sc in (getattr(data, "scenes", None) or {}).items():
@@ -2514,6 +2595,9 @@ def main(argv=None):
                   rid, len(stood), len(runs), scores[len(scores) // 2], scores[0], scores[-1],
                   min(r["seasons"] for r in runs), sum(r["held"] for r in runs),
                   sum(r["held"] + r["lost"] for r in runs), time.time() - t0))
+        ends = sorted({r["ending"] for r in runs if r.get("ending")})
+        if ends:
+            print("   endings: " + ", ".join("%s %d" % (k, sum(1 for r in runs if r.get("ending") == k)) for k in ends))
     return 0 if stood_any else 1
 
 

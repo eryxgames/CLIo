@@ -775,6 +775,49 @@ class LandTests(unittest.TestCase):
             self.assertIn(part, text)
 
 
+class LikeAndEndingsTests(unittest.TestCase):
+    def test_a_realm_like_another_has_all_of_it_changed(self):
+        realms = {"hold": HOLD,
+                  "long": {"like": "hold", "name": "The long hold", "calendar": {"length": 30},
+                           "works": {"wall": {"max": None, "cost": {"wood": 2}}}, "fail_if": None},
+                  "longer": {"like": "long", "calendar": {"length": 60}},
+                  "lost": {"like": "nowhere", "people": {"start": 1}},
+                  "a": {"like": "b"}, "b": {"like": "a"}}
+        got = R.inherit(realms)
+        self.assertEqual(got["hold"], HOLD)
+        long = got["long"]
+        self.assertEqual((long["name"], long["calendar"]["length"], long["calendar"]["seasons"], long["like_of"]),
+                         ("The long hold", 30, HOLD["calendar"]["seasons"], "hold"))
+        self.assertNotIn("fail_if", long)
+        self.assertEqual(long["works"]["wall"], {"cost": {"wood": 2}})
+        self.assertEqual(long["works"]["gate"], HOLD["works"]["gate"])
+        self.assertEqual(HOLD["works"]["wall"], {"cost": {"wood": 5}, "max": 1})      # the first is not touched
+        self.assertEqual((got["longer"]["calendar"]["length"], got["longer"]["name"]), (60, "The long hold"))
+        self.assertEqual(got["lost"]["like"], "nowhere")
+        text = "\n".join(R.problems(Data(got)))
+        self.assertIn("realm 'lost': is like 'nowhere', which is no other realm", text)
+        self.assertIn("realm 'a': is like 'b'", text)
+        self.assertNotIn("realm 'long'", text)
+
+    def test_the_first_ending_that_holds_closes_the_realm(self):
+        ends = [{"id": "rich", "name": "The Granary", "if": "food >= 9999", "text": "Fat years.", "score": 50},
+                {"id": "walled", "if": "wall >= 1", "text": "{Name:wall} stood.", "score": "10 * wall", "won_text": "outro_wall"},
+                {"id": "plain", "text": "It stood."}]
+        r = hold(calendar=dict(HOLD["calendar"], length=1), endings=ends, score="people")
+        r.end_season()
+        self.assertEqual((r.state["result"], r.state["why"], r.state["ending"], r.stats()["ending"]),
+                         ("won", "It stood.", "plain", "plain"))
+        r = hold(calendar=dict(HOLD["calendar"], length=1), endings=ends, score="people")
+        r.state["works"]["wall"] = 2
+        r.end_season()
+        self.assertEqual((r.state["why"], r.state["ending"], r.ending()["won_text"]), ("Wall stood.", "walled", "outro_wall"))
+        self.assertEqual(r.score(), r.state["people"] + 20)
+        bad = dict(HOLD, endings=[{"id": "x", "if": "luck"}, {"id": "x"}, "soon"])
+        text = "\n".join(R.problems(Data({"hold": bad})))
+        for part in ("ending 1 if reads luck", "two endings are called 'x'", "ending 3 should be an object"):
+            self.assertIn(part, text)
+
+
 class CheckTests(unittest.TestCase):
     def test_the_starter_and_the_hold_have_no_problems(self):
         self.assertEqual(GameData(STARTER).validate(), [])

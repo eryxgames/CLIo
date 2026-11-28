@@ -41,6 +41,10 @@ Notable changes to CLIo. Versions follow [semantic versioning](https://semver.or
 - **Gear**: made by the effect `gear`, kept in the hold's store, given to a hero (`give spear
   ilka`), adding its strengths to his; gear with `wear` fails in time. `workings` and `gear` at
   the prompt; the steward uses both.
+- **A realm like another** (`"like": "ford"`): all of that realm with this one's keys laid over,
+  merged object by object; `null` takes a key away.
+- **Endings**: a realm's `endings` - the first whose `if` holds gives the last word, a `score`,
+  the story text the game ends on, a flag and the variable `ending`.
 - A realm's panels say names by id, can be wider than the text (`"width"`), and a text widget
   can be in line letters (`"letters": true`); `tide_next` and `tide_after` are the tide ahead.
 

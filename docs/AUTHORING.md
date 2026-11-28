@@ -3545,6 +3545,7 @@ go), `length`; `season` and `tide` (numbers from 0) and each season's and tide l
 | `orders` | How many of each order a season: `{"build": 1, "find": 1}`. |
 | `events`, `threats` | Below. |
 | `sites`, `heroes`, `mounts` | A land and those who cross it: below. |
+| `workings`, `gear` | What a hero does by his art at home, and things made and carried: below. |
 | `words` | Names of the realm's own, by id (`{"folk": "the Marsh folk"}`), for its texts to say: below. |
 | `rename` | `false`: the player may not name heroes. |
 | `win_if`, `fail_if` | Formulas looked at when a season ends; `win_text`, `fail_text` say why. A realm also falls when no one is left (`empty_text`), and stands when its last season has passed (`end_text`). |
@@ -3571,6 +3572,8 @@ once, with the `find` order: its name reads 1 in formulas from then on.
 | `{"hero": "vey"}` | a hero of `heroes` joins, at the hold |
 | `{"rise": "feast"}` | an occasion of the realm's own, which a hero's `rise` may wait for |
 | `{"fall": "ilka"}` | a hero is lost for good (`"who"`: the one whose task or fight this is) |
+| `{"gear": {"spear": 1}}` | gear into the hold's store |
+| `{"weaken": "2 * flux"}` | every threat on its way is so much the weaker (`{"by": 3, "threat": "wolves"}`: only that one) |
 | `{"mount": {"ilka": "scarab"}}` | a hero gets a mount (`"who"`: the hero whose task or fight this is; `""`: none) |
 | `{"if": "food < people", "then": [...], "else": [...]}`, `{"random": [[...], [...]]}` | control |
 | `{"win": "text"}`, `{"lose": "text"}` | the realm ends |
@@ -3666,6 +3669,31 @@ the hero's own `fall_text`); the effect `{"fall": "ilka"}` (or `"who"`) takes on
 fallen do not rise again; `fallen` counts them in formulas. A place in the roster is free again,
 and the next occasion can fill it.
 
+**Workings and gear.** A **working** is something a hero does by his art, one a season, standing
+at the hold (`"anywhere": true`: wherever he stands):
+
+```json
+"workings": {
+  "ward": {"name": "Ward the gate", "verb": "talk", "kind": "lesser", "if": "flux >= 2",
+           "if_text": "It wants a surer hand.", "lasts": 1, "do": [{"stock": {"notice": 1}}]},
+  "spearhead": {"name": "Make a spear", "verb": "make", "if": "craft >= 1", "cost": {"metal": 3},
+                "do": [{"gear": {"spear": 1}}]}},
+"gear": {"spear": {"name": "Spear", "might": 1},
+         "sidearm": {"name": "Sidearm", "might": 3, "wear": "0.08 + 0.04 * tide"}}
+```
+
+`verb` is the word it is done by at the prompt (`talk sen ward`, `make dru spear`; `use` unless
+said); `kind` a word shown with it; `if` and `cost` (stocks) say who can and what it takes;
+`chance`, `say`, `do`, `fail_say`, `fail` as a task has; `"lasts": 2` makes its id read 1 in
+formulas for so many seasons (`"watch": "1 + 3 * ward"`); `"tires": 1` leaves the hero mending;
+`"deed": true` counts toward his level. `workings` lists them and who can do each now.
+
+**Gear** is made (the effect `gear`), kept in the hold's store, and given to a hero at the hold
+(`give spear ilka`; what he carried goes back): the strengths it names are added to his, whoever
+he is. A hero can start with some (`"gear": "sidearm"`). Gear with `wear` (a formula: a chance
+each season it is carried) fails for good (`break_text`). In formulas a gear's id is how many the
+hold has. `gear` lists the store.
+
 **The land on the screen.** In a realm's `panels` the widget `{"map": true}` draws the land:
 each site a box where its `"at": [across, down]` puts it (parts of a hundred), with its `sign`
 (its name in capitals unless said), its `tone` (`good`, `warn`, `hot`, `cool`) and its `kind`
@@ -3688,7 +3716,7 @@ season and what is rolled for, so the same orders play the same years (`--seed`)
 **The steward** plays a realm by trying hands and orders on copies whose luck is not the luck to
 come, a year ahead, for the `score` - less what the threats would cost the realm as it then
 stands, with a little for what is in store towards the works it could build. A hero with nothing
-to do it sends where that pays. It is a plain
+to do it sends where that pays, gives out gear, and does a working when one is worth it. It is a plain
 player, not a good one: a realm it keeps standing most of the time can be played. It says how a
 realm stands over some seeds, and `--level ID` starts a game in the scene that plays realm ID:
 

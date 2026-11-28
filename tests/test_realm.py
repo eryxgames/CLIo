@@ -667,6 +667,96 @@ class LandTests(unittest.TestCase):
         self.assertIn("threat 'crows' deadly reads doom", text)
         self.assertIn("rise 1 else brings the hero 'nobody'", text)
 
+    ARTS = {
+        "workings": {
+            "ward": {"name": "Ward", "verb": "sing", "kind": "lesser", "if": "voice >= 2", "if_text": "It wants a voice.",
+                     "lasts": 2, "do": [{"stock": {"wood": -1}}]},
+            "storm": {"name": "Storm", "verb": "sing", "if": "voice >= 2", "tires": 2, "deed": True,
+                      "do": [{"weaken": {"by": "2 * voice", "threat": "boars"}}]},
+            "whittle": {"name": "Make a spear", "verb": "make", "cost": {"wood": 3}, "anywhere": True,
+                      "do": [{"gear": {"spear": 1}}]},
+            "luck": {"name": "Try luck", "chance": 0, "fail": [{"set": "tried"}]}},
+        "gear": {"spear": {"name": "Spear", "might": 2, "text": "Ash and iron."},
+                 "charm": {"name": "Charm", "voice": 1, "wear": 1, "break_text": "{who}'s charm cracks."}},
+    }
+
+    def test_a_hero_does_workings_at_home(self):
+        spec = dict(copy.deepcopy(LAND), **copy.deepcopy(self.ARTS))
+        spec["values"] = {"watch": {"formula": "1 + 3 * ward", "show": True}}
+        r = land(**spec)
+        self.assertEqual(r.work("ilka", "ward"), (False, "It wants a voice."))
+        self.assertEqual(r.work("sen", "ward"), (False, "Sen is not at the Hold."))
+        r.state["heroes"]["sen"]["at"] = "hold"
+        self.assertEqual(r.open_workings("sen"), ["ward", "storm", "whittle", "luck"])
+        wood = r.state["stocks"]["wood"]
+        self.assertEqual(r.work("sen", "ward"), (True, "Sen: ward, done."))
+        self.assertEqual((r.env()["ward"], r.env()["watch"], r.state["stocks"]["wood"]), (1, 4, wood - 1))
+        self.assertEqual(r.work("sen", "storm"), (False, "Sen has done a working this season."))
+        r.end_season()
+        self.assertEqual(r.work("sen", "ward"), (False, "Ward holds yet."))
+        self.assertEqual(r.env()["ward"], 1)
+        r.end_season()
+        self.assertEqual(r.env()["ward"], 0)                                 # two seasons, and it is gone
+        r.do({"threat": "boars"}, [])
+        self.assertEqual(r.work("sen", "storm")[0], True)
+        h = r.state["heroes"]["sen"]
+        self.assertEqual((r.state["coming"][0]["strength"], h["hurt"], h["deeds"]), (0.0, 2, 1))
+        self.assertEqual(r.work("sen", "luck"), (False, "Sen is mending."))
+        self.assertEqual(r.work("ilka", "luck"), (True, "Try luck: it does not answer."))
+        self.assertEqual(r.env()["tried"], 1)
+        r.state["stocks"]["wood"] = 1
+        r.end_season()
+        self.assertEqual(r.work("ilka", "whittle"), (False, "It wants 3 wood."))
+
+    def test_gear_is_made_given_carried_and_wears(self):
+        spec = dict(copy.deepcopy(LAND), **copy.deepcopy(self.ARTS))
+        spec["heroes"]["sen"]["gear"] = "charm"
+        r = land(**spec)
+        r.state["stocks"]["wood"] = 9
+        self.assertEqual((r.stat("sen", "voice"), r.env()["charm"], r.env()["spear"]), (3, 1, 0))
+        self.assertEqual(r.work("ilka", "whittle")[0], True)
+        self.assertEqual((r.state["store"], r.env()["spear"]), ({"spear": 1}, 1))
+        self.assertEqual(r.give("spear", "sen"), (False, "Sen is not at the Hold."))
+        self.assertEqual(r.give("charm", "ilka"), (False, "There is none of that in store."))
+        self.assertEqual(r.give("spear", "ilka"), (True, "Ilka carries the spear now."))
+        self.assertEqual((r.stat("ilka", "might"), r.env()["might"], r.env()["spear"], r.state["store"]["spear"]), (5, 5, 1, 0))
+        self.assertIn("carries a spear", " ".join(R.hero_lines(r)))
+        news = r.end_season()
+        self.assertIn(("Sen's charm cracks.", "warning"), news)
+        self.assertEqual((r.state["heroes"]["sen"]["gear"], r.stat("sen", "voice")), (None, 2))
+        r.state["heroes"]["sen"]["at"] = "hold"
+        r.do({"gear": {"spear": 2}}, [])
+        self.assertEqual(r.give("spear", "sen")[0], True)
+        self.assertEqual(r.stat("sen", "might"), 2)                          # what he carries counts whoever he is
+        did = R.tend(land(**dict(spec, score="people * 10 + 20 * spear")))
+        self.assertIn("make ilka whittle", did)
+        self.assertEqual(R.problems(Data({"hold": dict(HOLD, **spec)})), [])
+        bad = copy.deepcopy(dict(HOLD, **spec))
+        bad["workings"]["ward"].update(cost={"gold": 1}, lasts="often")
+        bad["workings"]["whittle"]["do"] = [{"gear": {"axe": 1}}, {"weaken": {"by": 1, "threat": "ghosts"}}]
+        bad["gear"]["charm"]["wear"] = "rust"
+        bad["heroes"]["sen"]["gear"] = "crown"
+        bad["gear"]["hold"] = {}
+        bad["gear"]["ward"] = {}
+        text = "\n".join(R.problems(Data({"hold": bad})))
+        for part in ("working 'ward' costs 'gold'", "working 'ward' lasts reads often", "gives the gear 'axe'",
+                     "weakens the threat 'ghosts'", "gear 'charm' wear reads rust", "hero 'sen' carries 'crown'",
+                     "'hold' is gear and something else too", "'ward' is a working and something else too"):
+            self.assertIn(part, text)
+
+        def change(blob):
+            blob["ford"].update(copy.deepcopy(spec))
+            del blob["ford"]["sites"]["cave"]
+        folder = PlayTests.game(self, {"realms.json": change})
+        flat = " ".join(Session(folder, ["help", "workings", "sing ilka ward", "make ilka spear", "gear", "give spear ilka",
+                                         "sing bob", "heroes"], seed=3).run().split())
+        for part in ("make hero working sing hero working use hero working workings give gear hero gear",
+                     "sing ward Ward (lesser)", "make whittle Make a spear - 3 wood", "Ilka can, now.", "Nobody can, now.",
+                     "Ilka: make a spear, done.", "Spear x1 Ash and iron.", "Sen carries a charm.",
+                     "Ilka carries the spear now.", "It wants a voice.", "Say who, and what: sing ilka ward",
+                     "Ilka (Rider 1) at the Hold - carries a spear", "Ilka: might 5."):
+            self.assertIn(part, flat)
+
     def test_what_is_wrong_with_a_land_is_said(self):
         self.assertEqual(R.problems(Data({"hold": dict(HOLD, **LAND)})), [])
         bad = copy.deepcopy(dict(HOLD, **LAND))

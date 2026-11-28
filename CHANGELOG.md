@@ -34,6 +34,13 @@ Notable changes to CLIo. Versions follow [semantic versioning](https://semver.or
   effect `fall`), the fallen do not rise again, and the next occasion fills the place. With the
   roster full a `rise` rule does its `else` instead: one of the people is the better for it. A
   hero's strengths are told when he rises and at each level; `heroes` says how far the next is.
+- **Workings**: what a hero does by his art, one a season at the hold - `workings` with a
+  `verb` of their own (`talk sen ward`, `make dru spear`), `if`, `cost`, `chance`, `lasts` (its id
+  reads 1 in formulas while it holds), `tires`, `deed`; the effect `weaken` takes strength from
+  what is on its way.
+- **Gear**: made by the effect `gear`, kept in the hold's store, given to a hero (`give spear
+  ilka`), adding its strengths to his; gear with `wear` fails in time. `workings` and `gear` at
+  the prompt; the steward uses both.
 - A realm's panels say names by id, can be wider than the text (`"width"`), and a text widget
   can be in line letters (`"letters": true`); `tide_next` and `tide_after` are the tide ahead.
 

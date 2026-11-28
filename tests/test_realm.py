@@ -411,7 +411,7 @@ class LandTests(unittest.TestCase):
         news = []
         r.deed("ilka", news)
         self.assertEqual((r.level("ilka"), r.stat("ilka", "might"), r.stat("ilka", "voice")), (2, 4, 0))
-        self.assertEqual(news, [("Ilka is Rider 2 now.", "success")])
+        self.assertEqual(news, [("Ilka is Rider 2 now: might 4.", "success")])
 
     def test_a_hero_joins_by_an_effect(self):
         r = land()
@@ -509,7 +509,7 @@ class LandTests(unittest.TestCase):
         news = []
         r.deed("sen", news)
         r.deed("sen", news)
-        self.assertEqual(news, [("The child has earned a name: Sen.", "success"), ("Sen is Weaver 2 now.", "success")])
+        self.assertEqual(news, [("The child has earned a name: Sen.", "success"), ("Sen is Weaver 2 now: voice 3.", "success")])
         self.assertEqual((r.hero_name("sen"), r.state["heroes"]["sen"]["ask"]), ("Sen", 1))
         bad = dict(HOLD, **copy.deepcopy(spec))
         bad["heroes"]["sen"]["named_at"] = 9
@@ -606,7 +606,7 @@ class LandTests(unittest.TestCase):
         self.assertEqual(sorted(r.state["heroes"]), ["ana", "ilka", "sen"])
         news = []
         r.do({"rise": "feast"}, news)                                        # an occasion of the realm's own
-        self.assertEqual((news, "cy" in r.state["heroes"]), ([("Cy steps out from among the people.", "success")], True))
+        self.assertEqual((news, "cy" in r.state["heroes"]), ([("Cy steps out from among the people.", "success"), ("level 1: might 1.", "hint")], True))
         r.do({"threat": "wolves"}, [])
         r.state["coming"][0]["strength"] = 0.1
         news = []
@@ -624,6 +624,48 @@ class LandTests(unittest.TestCase):
         text = "\n".join(R.problems(Data({"hold": bad})))
         for part in ("rise 1 waits for 'moon'", "rise 1 is of 'ghost'", "rise 1 chance reads luck", "rise 2 should be an object"):
             self.assertIn(part, text)
+
+    def test_a_hero_can_be_lost_and_another_rises_in_his_place(self):
+        spec = copy.deepcopy(LAND)
+        spec["roster"] = 2
+        spec["heroes"]["ost"]["rise"] = {"on": "feast", "else_say": "A family learns the spear.",
+                                         "else": [{"stock": {"wood": 3}}]}
+        spec["heroes"]["ost"]["fall_text"] = "{who} is not seen again."
+        spec["sites"]["fen"]["tasks"]["fish"].update(deadly=1, fall_text="The fen keeps {who}.")
+        spec["sites"]["fen"]["tasks"]["fish"]["fail"].append({"rise": "feast"})
+        spec["threats"]["crows"]["deadly"] = "1 if voice else 0"
+        r = land(**spec)
+        wood = r.state["stocks"]["wood"]
+        news = []
+        r.do({"rise": "feast"}, news)                                        # the roster is full: a family gains by it
+        self.assertEqual((news, "ost" in r.state["heroes"], r.state["stocks"]["wood"]),
+                         ([("A family learns the spear.", "success")], False, wood + 3))
+        r.do({"threat": "crows"}, [])
+        r.end_season()
+        news = r.end_season()                                                # Sen stands at the ford, and falls
+        self.assertIn(("Sen does not come back.", "combat"), news)
+        self.assertEqual((sorted(r.state["heroes"]), r.state["fallen"], r.env()["fallen"], r.env()["sen"]),
+                         (["ilka"], ["sen"], 1, 0))
+        news = []
+        r.do({"rise": "feast"}, news)                                        # room again: Ost rises
+        self.assertEqual(news, [("Ost steps out from among the people.", "success"), ("level 1: might 1.", "hint")])
+        r.do({"hero": "sen"}, [])                                            # the fallen do not come back
+        self.assertNotIn("sen", r.state["heroes"])
+        r.state["heroes"]["ilka"]["at"] = "fen"
+        r.send("ilka", "fen", "fish")
+        news = r.end_season()
+        self.assertIn(("The fen keeps Ilka.", "combat"), news)
+        news = []
+        r.do({"fall": "ost"}, news)
+        self.assertEqual((news, r.state["heroes"], r.state["fallen"]),
+                         ([("Ost is not seen again.", "combat")], {}, ["sen", "ilka", "ost"]))
+        self.assertEqual(R.problems(Data({"hold": dict(HOLD, **spec)})), [])
+        bad = copy.deepcopy(dict(HOLD, **spec))
+        bad["threats"]["crows"]["deadly"] = "doom"
+        bad["heroes"]["ost"]["rise"]["else"] = [{"hero": "nobody"}]
+        text = "\n".join(R.problems(Data({"hold": bad})))
+        self.assertIn("threat 'crows' deadly reads doom", text)
+        self.assertIn("rise 1 else brings the hero 'nobody'", text)
 
     def test_what_is_wrong_with_a_land_is_said(self):
         self.assertEqual(R.problems(Data({"hold": dict(HOLD, **LAND)})), [])

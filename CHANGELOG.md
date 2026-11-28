@@ -30,6 +30,10 @@ Notable changes to CLIo. Versions follow [semantic versioning](https://semver.or
 - **Heroes out of the people**: a hero's `rise` lets him step out when a threat is held or met,
   a work built, a finding found, a task done, a stock full, the people grown, or on an occasion
   an effect names (`{"rise": "feast"}`); past `"roster"` heroes nobody else rises.
+- **A roster that refills**: heroes can be lost (`deadly` on a task or a walking threat, the
+  effect `fall`), the fallen do not rise again, and the next occasion fills the place. With the
+  roster full a `rise` rule does its `else` instead: one of the people is the better for it. A
+  hero's strengths are told when he rises and at each level; `heroes` says how far the next is.
 - A realm's panels say names by id, can be wider than the text (`"width"`), and a text widget
   can be in line letters (`"letters": true`); `tide_next` and `tide_after` are the tide ahead.
 

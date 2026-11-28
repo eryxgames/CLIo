@@ -272,6 +272,7 @@ class Realm:
             roster = s.get("heroes", {})
             band = self._band if self._band is not None else self.standing(self.hold)
             e["heroes"] = float(len(roster))
+            e["fallen"] = float(len(s.get("fallen", [])))
             e["level"] = float(max([self.level(h) for h in band] or [0]))
             for hid in self.heroes:
                 e[hid] = 1.0 if hid in roster else 0.0
@@ -297,7 +298,7 @@ class Realm:
         if self.levels:
             out |= {"tide_next", "tide_after"}
         if self.heroes or self.sites:
-            out |= {"heroes", "level"} | set(self.heroes) | set(self.stat_names)
+            out |= {"heroes", "level", "fallen"} | set(self.heroes) | set(self.stat_names)
             out |= {"at_" + k for k in self.sites} | {"seen_" + k for k in self.sites}
         return out
 
@@ -327,6 +328,11 @@ class Realm:
                 if isinstance(task, dict):
                     walk(task.get("do"))
                     walk(task.get("fail"))
+        for h in self.heroes.values():
+            for rule in as_list(h.get("rise")):
+                if isinstance(rule, dict):
+                    walk(rule.get("do"))
+                    walk(rule.get("else"))
         for w in self.works.values():
             walk(w.get("on_built"))
         return found
@@ -604,9 +610,12 @@ class Realm:
                 elif key == "rise":
                     for name in as_list(val):
                         self.occasion(str(name), None, news)
+                elif key == "fall":
+                    for hid in as_list(val):
+                        self.fall((self._band or [None])[0] if hid == "who" else hid, news)
                 elif key == "hero":
                     for hid in as_list(val):
-                        if hid in self.heroes and hid not in s.setdefault("heroes", {}):
+                        if hid in self.heroes and hid not in s.setdefault("heroes", {}) and hid not in s.get("fallen", []):
                             s["heroes"][hid] = self.new_hero(hid)
                 elif key == "mount" and isinstance(val, dict):
                     for hid, mount in val.items():
@@ -657,10 +666,9 @@ class Realm:
         if roster is None or s["result"]:
             return
         room = whole(self.spec.get("roster"), 0)
-        if room and len(roster) >= room:
-            return
+        full = bool(room and len(roster) >= room)        # no room: one of the people is the better for it instead
         for hid, h in self.heroes.items():
-            if hid in roster:
+            if hid in roster or hid in s.get("fallen", []):
                 continue
             for rule in as_list(h.get("rise")):
                 if not isinstance(rule, dict) or on not in as_list(rule.get("on")):
@@ -672,11 +680,39 @@ class Realm:
                     continue
                 if self.roll("rise", hid, on, of, s["turn"]) >= self.f(rule.get("chance", 1))(e):
                     continue
+                if full:
+                    if rule.get("else") is None and not rule.get("else_say"):
+                        continue
+                    if rule.get("else_say"):
+                        news.append((self.fill(rule["else_say"]), str(rule.get("role", "success"))))
+                    self.do(rule.get("else"), news)
+                    return
                 roster[hid] = self.new_hero(hid)
                 news.append((self.fill(rule.get("say") or "%s steps out from among the %s."
                                        % (self.Hero(hid), self.folk_name())), str(rule.get("role", "success"))))
+                news.append((self.strengths(hid), "hint"))
                 self.do(rule.get("do"), news)
                 return
+
+    def strengths(self, hid):
+        """A hero in a line of numbers: what he is, his level, each strength as it stands."""
+        title = str(self.heroes.get(hid, {}).get("title") or "")
+        bits = ["%s %s" % (k, number(self.stat(hid, k))) for k in self.stat_names if self.stat(hid, k)]
+        return "%s%s %d: %s." % (title + ", " if title else "", "level", self.level(hid), ", ".join(bits) or "no strengths")
+
+    def fall(self, hid, news, text=None):
+        """A hero is lost for good: out of the roster, and he does not rise again."""
+        s = self.state
+        if hid not in s.get("heroes", {}):
+            return
+        name = self.Hero(hid)
+        self._band, band = [hid], self._band
+        try:
+            news.append((self.fill(text or self.heroes[hid].get("fall_text") or "%s does not come back." % name), "combat"))
+        finally:
+            self._band = band
+        del s["heroes"][hid]
+        s.setdefault("fallen", []).append(hid)
 
     def level(self, hid):
         return min(TOP, 1 + int(self.state.get("heroes", {}).get(hid, {}).get("deeds", 0)) // 2)
@@ -875,6 +911,9 @@ class Realm:
                 news.append((self.fill(task.get("fail_say") or "%s comes away from %s with nothing."
                                        % (name, self.label(sid))), "warning"))
                 self.do(task.get("fail"), news)
+                if "deadly" in task and hid in s["heroes"] and \
+                        self.roll("deadly", hid, sid, tid, s["turn"]) < self.f(task["deadly"])(self.env()):
+                    self.fall(hid, news, task.get("fall_text"))
                 if task.get("hurt") and hid in s["heroes"]:
                     self.hurt(hid, whole(task["hurt"], 1))
         finally:
@@ -894,8 +933,9 @@ class Realm:
                 news.append((self.fill(spec.get("named_text") or "%s has earned a name: %s."
                                        % (was[:1].upper() + was[1:], self.hero_name(hid))), "success"))
             title = str(self.heroes[hid].get("title") or "")
-            news.append(("%s is %s%d now." % (self.Hero(hid), title + " " if title else "level ", self.level(hid)),
-                         "success"))
+            bits = ["%s %s" % (k, number(self.stat(hid, k))) for k in self.stat_names if self.stat(hid, k)]
+            news.append(("%s is %s%d now%s." % (self.Hero(hid), title + " " if title else "level ", self.level(hid),
+                                                ": " + ", ".join(bits) if bits else ""), "success"))
 
     def hurt(self, hid, seasons):
         """A hero is carried home to mend."""
@@ -947,6 +987,15 @@ class Realm:
         finally:
             self._band = None
         for hid in band:
+            if "deadly" in t:
+                self._band = [hid]
+                try:
+                    gone = self.roll("deadly", hid, tid, s["turn"]) < self.f(t["deadly"])(self.env())
+                finally:
+                    self._band = None
+                if gone:
+                    self.fall(hid, news, t.get("fall_text"))
+                    continue
             self.hurt(hid, whole(t.get("hurt"), 2))
         return False
 
@@ -1806,7 +1855,10 @@ def play(realm, ui, read, save=None, audio=None, after=None, menu=None):
             for hid in s.get("heroes", {}):
                 bits = ["%s %s" % (k, number(realm.stat(hid, k))) for k in realm.stat_names if realm.stat(hid, k)]
                 text = str(realm.heroes[hid].get("text") or "")
-                say("%s: %s. %s" % (realm.Hero(hid), ", ".join(bits) or "no strengths", text), "hint", "   ")
+                deeds = s["heroes"][hid]["deeds"]
+                more = "" if realm.level(hid) >= TOP else " %d deed%s to the next level." % (
+                    2 - deeds % 2, "" if 2 - deeds % 2 == 1 else "s")
+                say("%s: %s.%s %s" % (realm.Hero(hid), ", ".join(bits) or "no strengths", more, text), "hint", "   ")
         elif verb in ("map", "m", "sites", "land") and realm.sites:
             for text, role, indent in map_lines(realm):
                 say(text, role, indent)
@@ -1943,7 +1995,7 @@ def play_scene(game, scene):
 # Checking
 # --------------------------------------------------------------------------- #
 EFFECTS = ("say", "role", "stock", "people", "work", "set", "clear", "threat", "random", "game", "win", "lose",
-           "if", "then", "else", "hero", "mount", "rise")
+           "if", "then", "else", "hero", "mount", "rise", "fall")
 
 
 def problems(data):
@@ -2107,7 +2159,7 @@ def problems(data):
             if not isinstance(t, dict):
                 out.append("%s: %s should be an object" % (where, what))
                 continue
-            for key in ("if", "chance", "strength", "field"):
+            for key in ("if", "chance", "strength", "field", "deadly"):
                 if key in t:
                     read("%s %s" % (what, key), t[key])
             if t.get("to") in (None, r.hold):
@@ -2154,7 +2206,7 @@ def problems(data):
             if site.get("tasks") is not None and not isinstance(site["tasks"], dict):
                 out.append("%s: %s tasks should be an object of tasks" % (where, what))
             for tid, task in r.tasks(sid).items():
-                for key in ("if", "chance"):
+                for key in ("if", "chance", "deadly"):
                     if key in task:
                         read("%s task '%s' %s" % (what, tid, key), task[key])
                 effects("%s task '%s'" % (what, tid), task.get("do"))
@@ -2182,6 +2234,7 @@ def problems(data):
                     if key in rule:
                         read("%s %s" % (what, key), rule[key])
                 effects(what, rule.get("do"))
+                effects(what + " else", rule.get("else"))
             if "named_at" in h and (isinstance(h["named_at"], bool) or not isinstance(h["named_at"], int)
                                     or not 2 <= h["named_at"] <= TOP):
                 out.append("%s: hero '%s' named_at should be a level from 2 to %d" % (where, hid, TOP))

@@ -3569,6 +3569,8 @@ once, with the `find` order: its name reads 1 in formulas from then on.
 | `{"set": "flag"}`, `{"clear": "flag"}` | a flag: its name reads 1 in formulas while it is set |
 | `{"threat": "wolves"}` | the threat is sighted now |
 | `{"hero": "vey"}` | a hero of `heroes` joins, at the hold |
+| `{"rise": "feast"}` | an occasion of the realm's own, which a hero's `rise` may wait for |
+| `{"fall": "ilka"}` | a hero is lost for good (`"who"`: the one whose task or fight this is) |
 | `{"mount": {"ilka": "scarab"}}` | a hero gets a mount (`"who"`: the hero whose task or fight this is; `""`: none) |
 | `{"if": "food < people", "then": [...], "else": [...]}`, `{"random": [[...], [...]]}` | control |
 | `{"win": "text"}`, `{"lose": "text"}` | the realm ends |
@@ -3653,8 +3655,16 @@ road), `built` (a work), `found` (a finding), `task` (a hero's task done), `full
 its cap), `grown` (the people grew) - or an occasion of the realm's own, which an effect names:
 `{"rise": "feast"}`. `of` narrows it to a threat, work, task or stock; `if` and `chance` (1 unless
 said) are formulas; `say` and `do` are what is told and what happens. One hero rises at a time, in
-the order they are written; once the realm has `"roster": 5` heroes nobody else rises (an effect's
-`hero` still joins).
+the order they are written, and his strengths are told as he does. `"roster": 5` on the realm is
+how many heroes it keeps: with the roster full nobody rises (an effect's `hero` still joins), and
+a rule that would have brought one does its `else` instead (`else_say` tells it) - one of the
+people is the better for it: `"else": [{"work": {"wallhands": 1}}]`.
+
+**Heroes can be lost.** A task's or a walking threat's `deadly` is a formula, the chance that a
+hero who fails the task, or is broken in the field, does not come back (`fall_text` says it, or
+the hero's own `fall_text`); the effect `{"fall": "ilka"}` (or `"who"`) takes one outright. The
+fallen do not rise again; `fallen` counts them in formulas. A place in the roster is free again,
+and the next occasion can fill it.
 
 **The land on the screen.** In a realm's `panels` the widget `{"map": true}` draws the land:
 each site a box where its `"at": [across, down]` puts it (parts of a hundred), with its `sign`

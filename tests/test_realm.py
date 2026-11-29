@@ -1017,6 +1017,79 @@ class KeptScreenTests(unittest.TestCase):
             self.assertIn(part, flat)
 
 
+class SkirmishTests(unittest.TestCase):
+    ART = {"art": {"name": "Sing", "text": "A voice against them.", "if": "voice >= 1", "edge": "voice", "won": "They falter."}}
+
+    def test_moves_stands_and_what_a_round_gains(self):
+        r = land(skirmish=dict(self.ART, stands={"hold": {"name": "Shields"}}))
+        sk = r.skirmish()
+        self.assertEqual((sk["rounds"], sk["stands"]["hold"]["name"], sk["stands"]["press"]["name"], sk["art"]["name"]),
+                         (3, "Shields", "Press them", "Sing"))
+        self.assertIsNone(land().skirmish())
+        self.assertEqual([r.round_edge(a, b) for a, b in (("hold", "charge"), ("hold", "feint"), ("hold", "brace"),
+                                                          ("press", "brace"), ("press", "charge"), ("flank", "feint"),
+                                                          ("flank", "brace"), ("flank", "charge"))],
+                         [1, -1, 0, 1, -1, 1, -1, 0])
+        self.assertEqual((r.round_edge("art", "charge", ["sen"]), r.can_art(["sen"]), r.can_art(["ilka"])), (2, True, False))
+        moves = r.moves_of("boars", "ford")
+        self.assertEqual((len(moves), moves, set(moves) <= set(R.MOVES)), (3, land(skirmish=True).moves_of("boars", "ford"), True))
+        r.spec["threats"]["boars"]["moves"] = {"brace": 1}
+        self.assertEqual(r.moves_of("boars", "ford"), ["brace"] * 3)
+        self.assertEqual(land().moves_of("boars"), [])
+
+    def test_a_fight_played_out_shifts_what_the_defenders_bring(self):
+        seen = []
+
+        def fighter(realm, coming, sid, band, defence, moves, news):
+            seen.append((coming["id"], sid, band, defence, len(moves), list(news)))
+            return fighter.gives
+        for gives, stopped in ((3, True), (-3, False)):
+            spec = copy.deepcopy(LAND)
+            spec["threats"]["boars"].update(strength=4, field="voice * 2")           # Sen brings 4 against 4: by a hair
+            spec["threats"]["boars"]["swing"] = 0.2
+            r = land(4, skirmish=True, **spec)
+            fighter.gives = gives
+            r.fighter = fighter
+            r.do({"threat": "boars"}, [])
+            r.end_season()
+            news = r.end_season()
+            self.assertEqual(any("stopped at the Ford by Sen" in t for t, _ in news), stopped, (gives, news))
+        self.assertEqual(seen[0][:5], ("boars", "ford", ["sen"], 4.0, 3))
+        r = land(skirmish=True)                                              # the hold's own fights too
+        r.fighter = fighter
+        del seen[:]
+        r.do({"threat": "wolves"}, [])
+        while r.state["coming"]:
+            r.end_season()
+        self.assertEqual(seen[0][:3], ("wolves", "hold", None))
+        self.assertEqual(r.clone().fighter, None)                            # looking ahead is not played out
+        self.assertEqual((land().edge({"id": "boars"}, "ford", ["sen"], 4), r.edge({"id": "wolves"}, "hold", None, 1)), (1.0, 0.7))
+
+    def test_a_fight_at_the_prompt(self):
+        def change(blob):
+            blob["ford"].update(copy.deepcopy(LAND))
+            del blob["ford"]["sites"]["cave"]
+            blob["ford"]["skirmish"] = dict(self.ART)
+            blob["ford"]["threats"]["boars"] = dict(LAND["threats"]["boars"], called=False, chance=1, strength=4,
+                                                    moves={"brace": 1}, habit="Boars stand their ground.")
+        folder = PlayTests.game(self, {"realms.json": change})
+        self.assertEqual(GameData(folder).validate(), [])
+        flat = " ".join(Session(folder, ["e", "3", "e", "e", "1", "2", "3", "1", "fights", "fights play", "quit"],
+                                seed=3).run().split())
+        for part in ("Boars at the Ford: strength 4, against 4 Sen.", "Boars stand their ground.",
+                     "1 Lead it: a stand each round", "2 Leave it to them", "Round 1 of 3: it stands and waits.",
+                     "2 Press them Best when they stand and wait", "4 Sing A voice against them.", "It answers them.",
+                     "They falter.", "The day leans your way.", "Boars: stopped at the Ford by Sen.",
+                     "Fights are left to those who fight them.", "Fights are played out: a stand each round."):
+            self.assertIn(part, flat)
+        bad = dict(HOLD, **copy.deepcopy(LAND))
+        bad["skirmish"] = {"art": {"if": "luck", "edge": "fate"}, "rounds": 9}
+        bad["threats"]["boars"]["moves"] = {"dance": 1}
+        text = "\n".join(R.problems(Data({"hold": bad})))
+        for part in ("skirmish art if reads luck", "skirmish art edge reads fate", "threat 'boars' moves 'dance'"):
+            self.assertIn(part, text)
+
+
 class HandsTests(unittest.TestCase):
     def test_all_the_hands_at_once_toward_one_end(self):
         r = hold()

@@ -49,6 +49,18 @@ ODDS = ((0.95, "sure to hold"), (0.7, "likely to hold"), (0.4, "it could go eith
 HERO_KEYS = ("name", "title", "titles", "start", "at", "text", "mount", "call", "named_at", "rise", "gear",
              "fall_text")
 TRAIN = 3                                            # so many times at a thing, and a strength grows by one
+# A fight played out (a realm's "skirmish"): the enemy's moves, the stands taken against them, and which
+# stand answers which move (+1), is answered by it (-1), or neither. A stand is taken once in a fight.
+MOVES = {"charge": {"name": "comes straight on", "habit": "comes straight on"},
+         "feint": {"name": "feints and circles", "habit": "feints"},
+         "brace": {"name": "stands and waits", "habit": "stands and waits"}}
+STANDS = {"hold": {"name": "Hold the line", "text": "Best when they come straight on; worst against a feint.",
+                   "beats": "charge", "loses": "feint"},
+          "press": {"name": "Press them", "text": "Best when they stand and wait; worst when they come straight on.",
+                    "beats": "brace", "loses": "charge"},
+          "flank": {"name": "Go round", "text": "Best against a feint; worst when they stand and wait.",
+                    "beats": "feint", "loses": "brace"}}
+EDGE = 0.1                                           # each round won or lost: so much of the defence
 GEAR_KEYS = ("name", "text", "wear", "break_text", "kind")
 RISES = ("held", "met", "built", "found", "task", "full", "grown")    # what can bring a hero out of the people
 from .ui import NAMED, put_names
@@ -135,6 +147,7 @@ class Realm:
         self._band = None                                # the heroes whose strengths formulas read just now
         self.work_site = {v["work"]: k for k, v in self.sites.items() if v.get("work") in self.works}
         self.outer = None                                # the game's names by id (its words, characters, items...)
+        self.fighter = None                              # who plays a fight out, round by round (a prompt): see edge()
         self._f = formulas if formulas is not None else {}
         self._sky = sky if sky is not None else {}       # the tides worked out so far, by season
         self.season_names = [name_of(x) for x in self.seasons]
@@ -1234,7 +1247,8 @@ class Realm:
         need = coming["strength"] * (1.0 + (self.roll("field", tid, sid, s["turn"]) * 2 - 1) * float(t.get("swing", 0.25)))
         who = self.band_name(band)
         Who = who[:1].upper() + who[1:]
-        if self.field(coming, band) >= need:
+        mine = self.field(coming, band)
+        if mine * self.edge(coming, sid, band, mine, news) >= need:
             self._band = list(band)
             try:
                 news.append((self.fill(t.get("met_text") or "%s: stopped at %s by %s."
@@ -1327,6 +1341,75 @@ class Realm:
         need = float(coming["strength"])
         return max(0.0, min(1.0, (self.defence(coming["id"], e) / need - 1.0 + swing) / (2 * swing)))
 
+    # ------------------------------------------------------------------ #
+    # a fight played out
+    # ------------------------------------------------------------------ #
+    def skirmish(self):
+        """The realm's fights as they are played: None unless it has ``"skirmish"`` - then its rounds (3),
+        its ``moves`` and ``stands`` (the engine's unless it names its own words for them), and its ``art``
+        (a stand for those who have one: ``{"name", "text", "if", "edge"}``)."""
+        spec = self.spec.get("skirmish")
+        if not spec:
+            return None
+        spec = spec if isinstance(spec, dict) else {}
+        moves = {k: dict(v, **(spec.get("moves", {}).get(k) or {})) for k, v in MOVES.items()}
+        stands = {k: dict(v, **(spec.get("stands", {}).get(k) or {})) for k, v in STANDS.items()}
+        return {"rounds": max(1, min(3, whole(spec.get("rounds"), 3))), "moves": moves, "stands": stands,
+                "art": spec.get("art") if isinstance(spec.get("art"), dict) else None}
+
+    def moves_of(self, tid, sid=None):
+        """What a threat will do in each round of a fight here and now: by its ``moves`` (weights for
+        charge, feint, brace; equal unless said), and the realm's luck."""
+        sk = self.skirmish()
+        weights = self.threats.get(tid, {}).get("moves")
+        weights = {k: float(weights.get(k, 0)) for k in MOVES} if isinstance(weights, dict) else {k: 1.0 for k in MOVES}
+        total = sum(weights.values()) or 1.0
+        out = []
+        for n in range(sk["rounds"] if sk else 0):
+            at, pick = self.roll("move", tid, sid, self.state["turn"], n) * total, "charge"
+            for k in MOVES:
+                at -= weights[k]
+                if at < 0:
+                    pick = k
+                    break
+            out.append(pick)
+        return out
+
+    def round_edge(self, stand, move, band=None):
+        """What a stand gains against a move: +1 if it answers it, -1 if it is answered by it, else 0 -
+        or, for the realm's art, what its ``edge`` says (a formula; the band's strengths are its names)."""
+        if stand == "art":
+            art = (self.skirmish() or {}).get("art") or {}
+            self._band, was = (list(band) if band is not None else None), self._band
+            try:
+                return float(self.f(art.get("edge", 1))(self.env()))
+            finally:
+                self._band = was
+        st = STANDS.get(stand, {})
+        return 1.0 if st.get("beats") == move else (-1.0 if st.get("loses") == move else 0.0)
+
+    def can_art(self, band=None):
+        """May the realm's art be used in a fight by this band (or, at the hold, by those at home)?"""
+        art = (self.skirmish() or {}).get("art")
+        if not art:
+            return False
+        self._band, was = (list(band) if band is not None else None), self._band
+        try:
+            return bool(self.f(art.get("if", 1))(self.env()))
+        finally:
+            self._band = was
+
+    def edge(self, coming, sid, band, defence, news=None):
+        """By how much a fight played out changes what the defenders bring: 1 if nobody plays it (the
+        steward, a realm without ``skirmish``), else 1 + a tenth for each round won, less for each lost.
+        ``self.fighter(realm, coming, site, band, defence, moves, news)`` plays it and gives the rounds'
+        sum (``news``: what the season has said so far, for it to tell first)."""
+        if not self.fighter or not self.skirmish():
+            return 1.0
+        got = self.fighter(self, coming, sid, band, defence, self.moves_of(coming["id"], sid),
+                           news if news is not None else [])
+        return max(0.5, 1.0 + EDGE * float(got or 0))
+
     def arrive(self, coming, news):
         s = self.state
         tid = coming["id"]
@@ -1334,7 +1417,7 @@ class Realm:
         s["coming"] = [c for c in s["coming"] if c is not coming]
         swing = float(t.get("swing", 0.25))
         need = coming["strength"] * (1.0 + (self.roll("fight", tid, s["turn"]) * 2 - 1) * swing)
-        held = self.defence(tid) >= need
+        held = self.defence(tid) * self.edge(coming, self.hold, None, self.defence(tid), news) >= need
         if held:
             news.append((str(t.get("held_text") or "%s came, and the hold stood." % self.label(tid)), "success"))
             self.do(t.get("on_held"), news)
@@ -2416,6 +2499,64 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None):
         for text, role in news:
             say(text, role)
 
+    def ask(options):
+        """One of a few things, by the game's menu where keys can be read, else by its number."""
+        if keys():
+            from . import menu as menus
+            keep_screen(ui, realm)
+            got = menus.choose(ui, [realm.fill(o) for o in options], cancel=False)
+            return got if got is not None else 0
+        for i, opt in enumerate(options):
+            say("{key}%d{/} %s" % (i + 1, opt), "menu")
+        while True:
+            line = read("%s " % ui.g("arrow"))
+            if line is None:
+                return 0
+            if line.strip().isdigit() and 1 <= int(line) <= len(options):
+                return int(line) - 1
+            say("A number from 1 to %d." % len(options), "error")
+
+    def fight(r, coming, sid, band, defence, moves, news):
+        """A fight played out: each round the enemy shows what it will do, and a stand is taken against it."""
+        if s.get("fights") == "auto":
+            return 0
+        report(news)
+        del news[:]
+        sk, t = r.skirmish(), r.threats[coming["id"]]
+        who = r.band_name(band) if band else r.label(r.hold) if r.hold else str(r.spec.get("name") or "The hold")
+        where = "" if not band else " at %s" % r.label(sid)
+        say("{combat}%s{/}%s: strength %d, against %s %s." % (r.label(coming["id"]), where, coming["strength"],
+                                                             number(defence), who[:1].upper() + who[1:]), "combat")
+        weights = t.get("moves") if isinstance(t.get("moves"), dict) else {}
+        most = max(MOVES, key=lambda k: float(weights.get(k, 1))) if weights else None
+        habit = str(t.get("habit") or ("Mostly it %s." % sk["moves"][most]["habit"] if most else ""))
+        if habit:
+            say(habit, "hint")
+        if ask([str(sk.get("lead") or "Lead it: a stand each round"), str(sk.get("leave") or "Leave it to them")]) == 1:
+            return 0
+        left = list(sk["stands"]) + (["art"] if r.can_art(band) else [])
+        total = 0.0
+        for n, move in enumerate(moves):
+            say("Round %d of %d: it {warning}%s{/}." % (n + 1, len(moves), sk["moves"][move]["name"]), "default")
+            names = [("{key}%s{/} {hint}%s{/}" % (str((sk["art"] if k == "art" else sk["stands"][k]).get("name") or k),
+                                                   str((sk["art"] if k == "art" else sk["stands"][k]).get("text") or "")))
+                     for k in left]
+            if len(left) == 1:                           # one stand left: there is nothing to choose
+                say("What is left: %s" % names[0], "default")
+                stand = left.pop(0)
+            else:
+                stand = left.pop(ask(names))
+            got = r.round_edge(stand, move, band)
+            total += got
+            spec = sk["art"] if stand == "art" else sk["stands"][stand]
+            say(str(spec.get("won" if got > 0 else "lost" if got < 0 else "even") or
+                    ("It answers them." if got > 0 else "They were ready for it." if got < 0 else "Neither side gives.")),
+                "success" if got > 0 else "warning" if got < 0 else "hint")
+        say("%s." % ("The day leans your way" if total > 0 else "The day leans their way" if total < 0 else "It hangs even"),
+            "hint")
+        return total
+    realm.fighter = fight if realm.skirmish() else None
+
     def namings():                                       # heroes who have earned a name: the player may give it
         for hid, h in s.get("heroes", {}).items():
             if h.pop("ask", None) and realm.spec.get("rename") is not False:
@@ -2657,12 +2798,21 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None):
                 did = [d for d in tend(realm) if not d.startswith("put")]
                 say("%s. The steward %s." % (realm.date(), "orders: " + ", ".join(did) if did else "sets the hands"),
                     "hint")
-                news = realm.end_season(answer)
+                mine, realm.fighter = realm.fighter, None    # (the steward's seasons: its fights are not played out)
+                try:
+                    news = realm.end_season(answer)
+                finally:
+                    realm.fighter = mine
                 report(news)
                 if after:
                     after(realm)
             if not s["result"]:
                 show(ui, realm)
+        elif verb in ("fights", "fight") and realm.skirmish():
+            want = rest[0].lower() if rest else ("play" if s.get("fights") == "auto" else "auto")
+            s["fights"] = "auto" if want in ("auto", "off", "leave") else "play"
+            say("Fights are %s." % ("left to those who fight them" if s["fights"] == "auto"
+                                    else "played out: a stand each round"), "hint")
         elif verb in ("menu", "options", "settings") and menu:
             act = menu("menu" if verb == "menu" else "options")
             if act in ("quit", "load"):
@@ -3093,6 +3243,17 @@ def problems(data):
         for key in ("win_if", "fail_if", "score"):
             if spec.get(key) is not None:
                 read(key, spec[key])
+        sk = spec.get("skirmish")
+        if sk is not None and not isinstance(sk, (dict, bool)):
+            out.append("%s: skirmish should be true, or an object (rounds, moves, stands, art)" % where)
+        if isinstance(sk, dict) and isinstance(sk.get("art"), dict):
+            for key in ("if", "edge"):
+                if key in sk["art"]:
+                    read("skirmish art %s" % key, sk["art"][key])
+        for tid, t in r.threats.items():
+            for k in (t.get("moves") if isinstance(t.get("moves"), dict) else {}):
+                if k not in MOVES:
+                    out.append("%s: threat '%s' moves '%s', which is none of %s" % (where, tid, k, ", ".join(MOVES)))
         if spec.get("endings") is not None and not isinstance(spec["endings"], list):
             out.append("%s: endings should be a list of endings" % where)
         seen_ends = set()

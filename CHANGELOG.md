@@ -67,6 +67,10 @@ Notable changes to CLIo. Versions follow [semantic versioning](https://semver.or
 - **Lairs and taken sites**: a site's `lair` grows by the season (`lair_<site>`, the effect
   `lair`); a walking threat that `holds` stays at the site it reaches and stops its work until
   heroes drive it out (`held_<site>`, `on_retaken`); `wants` says what a threat is after.
+- **Fights played out**: with `"skirmish"` a realm's fights at a prompt are three rounds - the
+  threat shows its move, a stand is taken against it, each stand once - and each round won or
+  lost shifts what the defenders bring by a tenth. A realm's `art` is one more stand; threats
+  have `moves` and a `habit`; `fights` turns it off and on.
 - A realm's panels say names by id, can be wider than the text (`"width"`), and a text widget
   can be in line letters (`"letters": true`); `tide_next` and `tide_after` are the tide ahead.
 

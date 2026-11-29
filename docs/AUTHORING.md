@@ -3718,6 +3718,30 @@ work the site names (`"work"`) bring nothing, and the page says so, until heroes
 there drive it out - a fight as on a road, each season they stand (`on_retaken`: effects).
 `"wants": "after the stores"` on a threat is said with it as it comes.
 
+**Fights played out.** With `"skirmish": true` (or an object) a fight at a prompt - a threat at
+the hold, heroes meeting one on a road, a site retaken - can be led: it is three rounds, each
+round the threat shows what it will do (it *comes straight on*, *feints and circles*, or *stands
+and waits*), and a stand is taken against it - *hold* answers a charge and is answered by a
+feint, *press* answers a wait and is answered by a charge, *go round* answers a feint and is
+answered by a wait. Each stand can be taken once in a fight, so the question each round is
+whether to spend the answer now. A round won adds a tenth to what the defenders bring, a round
+lost takes one away; then the fight is decided as it always is. `"Leave it to them"` skips the
+rounds; `fights` turns them off and on. The steward's fights are never played out.
+
+```json
+"skirmish": {"rounds": 3,
+             "art": {"name": "Startalk", "text": "Speak to the sky over them.", "if": "flux >= 2", "edge": "1 + tide / 2"},
+             "stands": {"hold": {"name": "Lock shields", "won": "The line holds."}},
+             "moves": {"feint": {"name": "circles, looking for the gap"}},
+             "lead": "Take the wall yourself", "leave": "Leave it to the captains"},
+"threats": {"boars": {"moves": {"charge": 4, "brace": 1}, "habit": "Boars come straight on."}}
+```
+
+`art` is one more stand for those who have it (`if`; in a fight in the field the band's strengths
+are its names, at the hold those of the heroes at home): what it gains is its `edge`, a formula.
+`stands` and `moves` rename the engine's words and give each stand its `text`, `won`, `lost` and
+`even` lines. A threat's `moves` weigh what it tends to do, and `habit` is what is known of it.
+
 **The land on the screen.** In a realm's `panels` the widget `{"map": true}` draws the land:
 each site a box where its `"at": [across, down]` puts it (parts of a hundred), with its `sign`
 (its name in capitals unless said), its `tone` (`good`, `warn`, `hot`, `cool`) and its `kind`

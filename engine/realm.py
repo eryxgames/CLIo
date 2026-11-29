@@ -46,7 +46,9 @@ RESERVED = ("people", "idle", "busy", "turn", "season", "year", "left", "length"
 ORDERS = {"build": 1, "find": 1}
 ODDS = ((0.95, "sure to hold"), (0.7, "likely to hold"), (0.4, "it could go either way"),
         (0.1, "unlikely to hold"), (-1.0, "no hope of holding"))
-HERO_KEYS = ("name", "title", "start", "at", "text", "mount", "call", "named_at", "rise", "gear", "fall_text")
+HERO_KEYS = ("name", "title", "titles", "start", "at", "text", "mount", "call", "named_at", "rise", "gear",
+             "fall_text")
+TRAIN = 3                                            # so many times at a thing, and a strength grows by one
 GEAR_KEYS = ("name", "text", "wear", "break_text", "kind")
 RISES = ("held", "met", "built", "found", "task", "full", "grown")    # what can bring a hero out of the people
 from .ui import NAMED, put_names
@@ -55,7 +57,7 @@ HERO_HELP = (" {key}send{/} hero place [task] " "{key}recall{/} hero " "{key}nam
              "{key}heroes{/} " "{key}map{/}")
 TOP = 5                                              # a hero's highest level
 HELP = ("{key}orders{/} {hint}(o: everything in a menu){/} " "{key}end{/} the season {hint}(e){/} "
-        "{key}build{/} [work] " "{key}find{/} [finding] "
+        "{key}build{/} [work] " "{key}find{/} [finding] " "{key}hands{/} [feed|guard|even] "
         "{key}put{/} N work {hint}(hands to a work){/} " "{key}works{/} " "{key}sky{/} " "{key}news{/} "
         "{key}steward{/} [N] {hint}(the steward plays N seasons){/} " "{key}view{/} [screen|text] "
         "{key}save{/} " "{key}load{/} "
@@ -131,6 +133,7 @@ class Realm:
                                  | {k for g in self.gear.values() for k, v in g.items() if k not in GEAR_KEYS
                                     and isinstance(v, (int, float)) and not isinstance(v, bool)})
         self._band = None                                # the heroes whose strengths formulas read just now
+        self.work_site = {v["work"]: k for k, v in self.sites.items() if v.get("work") in self.works}
         self.outer = None                                # the game's names by id (its words, characters, items...)
         self._f = formulas if formulas is not None else {}
         self._sky = sky if sky is not None else {}       # the tides worked out so far, by season
@@ -263,7 +266,7 @@ class Realm:
             n = s["works"].get(k, 0)
             h = s["hands"].get(k, 0)
             e[k] = float(n)
-            e[k + "_hands"] = float(h)
+            e[k + "_hands"] = float(self.hands_at(k))    # (none work at a site something holds)
             busy += h
             built += 0 if w.get("finding") else n
         season, tide = self.season_index(), self.tide()
@@ -290,8 +293,11 @@ class Realm:
                 e[hid] = 1.0 if hid in roster else 0.0
             for name in self.stat_names:
                 e[name] = float(sum(self.stat(h, name) for h in band))
-            for sid in self.sites:
+            for sid, site in self.sites.items():
                 e["at_" + sid] = float(len(self.standing(sid)))
+                e["held_" + sid] = 1.0 if s.get("sites", {}).get(sid, {}).get("held") else 0.0
+                if isinstance(site.get("lair"), dict):
+                    e["lair_" + sid] = self.lair(sid)
         if self.levels:                                  # the tide read ahead (-1: not told yet)
             told = len(self.forecast_n(e))
             e["tide_next"] = float(self.tide(self.turn + 1)) if told > 1 else -1.0
@@ -312,7 +318,8 @@ class Realm:
             out |= {"tide_next", "tide_after"}
         if self.heroes or self.sites:
             out |= {"heroes", "level", "fallen"} | set(self.heroes) | set(self.stat_names)
-            out |= {"at_" + k for k in self.sites} | {"seen_" + k for k in self.sites}
+            out |= {"at_" + k for k in self.sites} | {"seen_" + k for k in self.sites} | {"held_" + k for k in self.sites}
+            out |= {"lair_" + k for k, v in self.sites.items() if isinstance(v.get("lair"), dict)}
         return out
 
     def flag_names(self):
@@ -334,7 +341,7 @@ class Realm:
                 if isinstance(ch, dict):
                     walk(ch.get("do"))
         for t in self.threats.values():
-            for k in ("on_held", "on_lost", "on_met", "on_reached"):
+            for k in ("on_held", "on_lost", "on_met", "on_reached", "on_retaken"):
                 walk(t.get(k))
         for site in self.sites.values():
             for task in (site.get("tasks") or {}).values() if isinstance(site.get("tasks"), dict) else ():
@@ -379,8 +386,9 @@ class Realm:
         text = str(text)
         if "{" not in text:
             return text
-        if self._band and "{who}" in text:
-            text = text.replace("{who}", self.band_name(self._band))
+        if self._band and ("{who}" in text or "{Who}" in text):
+            who = self.band_name(self._band)
+            text = text.replace("{who}", who).replace("{Who}", who[:1].upper() + who[1:])
 
         return put_names(text, self.word)
 
@@ -411,7 +419,7 @@ class Realm:
             if stock in d:
                 d[stock] += amount
         for k, w in self.works.items():
-            n, h = s["works"].get(k, 0), s["hands"].get(k, 0)
+            n, h = s["works"].get(k, 0), self.hands_at(k)
             for stock, text in (w.get("yields") or {}).items():
                 add(stock, h * self.f(text)(e))
             for stock, text in (w.get("makes") or {}).items():
@@ -424,6 +432,43 @@ class Realm:
         for stock, text in (self.folk.get("eats") or {}).items():
             add(stock, -s["people"] * self.f(text)(e))
         return d
+
+    def hands_at(self, wid):
+        """The hands that work at a work this season: all it has - or none, while something holds its site."""
+        sid = self.work_site.get(wid)
+        if sid and self.state.get("sites", {}).get(sid, {}).get("held"):
+            return 0
+        return self.state["hands"].get(wid, 0)
+
+    def lair(self, sid):
+        """How strong a site's lair has grown (0 where there is none)."""
+        spec = self.sites.get(sid, {}).get("lair")
+        if not isinstance(spec, dict):
+            return 0.0
+        return float(self.state.get("sites", {}).get(sid, {}).get("lair", spec.get("start", 0)))
+
+    def grow_lairs(self, news):
+        """A season for the lairs: each grows by its ``grows`` (a formula), from nothing up to its ``max``."""
+        e = self.env()
+        for sid, site in self.sites.items():
+            spec = site.get("lair")
+            if isinstance(spec, dict):
+                was = self.lair(sid)
+                now = max(0.0, min(float(spec.get("max", 99)), was + self.f(spec.get("grows", 0))(e)))
+                self.state["sites"].setdefault(sid, {})["lair"] = round(now, 3)
+                step = max(1, whole(spec.get("every"), 1))   # told each time it passes so many more
+                if int(now) // step > int(was) // step and spec.get("grow_text") and e.get("seen_" + sid):
+                    news.append((self.fill(spec["grow_text"]), "warning"))
+
+    def retake(self, news):
+        """Heroes standing at a site something holds fight it for the place, as they would meet it on a road."""
+        s = self.state
+        for sid in list(self.sites):
+            held = s.get("sites", {}).get(sid, {}).get("held")
+            if held and self.standing(sid) and not s["result"]:
+                if self.meet({"id": held["id"], "strength": held["strength"]}, sid, news):
+                    s["sites"][sid].pop("held", None)
+                    self.do(self.threats.get(held["id"], {}).get("on_retaken"), news)
 
     def score(self, e=None):
         e = e or self.env()
@@ -574,6 +619,51 @@ class Realm:
             return False, "%s keeps %d." % (self.label(wid), n)
         return True, "%s: %d of %d." % (self.label(wid), n, self.slots(wid))
 
+    def arrange(self, goal):
+        """All the hands set at once, toward one end: ``feed`` (what the people eat comes first), ``guard``
+        (what threats are met with: ``watch`` unless a threat says), or ``even`` (whatever is worth most,
+        a hand at a time). Returns what to say."""
+        s = self.state
+        eats = set(self.folk.get("eats") or {})
+        guards = {str(t.get("against", "watch")) for t in self.threats.values()} or {"watch"}
+
+        def good():
+            e = self.env()
+            flows = self.flows(e)
+            if goal == "feed":
+                return (sum(flows.get(k, 0) for k in eats), sum(flows.values()))
+            if goal == "guard":
+                return (sum(self.f(g)(e) for g in guards if g in e or g in self.values), sum(flows.get(k, 0) for k in eats))
+            return (sum(min(v, 6) for v in flows.values()) + sum(self.f(g)(e) for g in guards if g in e), 0)
+        hands = [wid for wid, w in self.works.items() if self.slots(wid)]
+        for wid in hands:
+            s["hands"][wid] = 0
+        while self.idle() > 0:
+            best, pick = good(), None
+            for wid in hands:
+                if s["hands"].get(wid, 0) < self.slots(wid):
+                    s["hands"][wid] = s["hands"].get(wid, 0) + 1
+                    now = good()
+                    s["hands"][wid] -= 1
+                    if now > best:
+                        best, pick = now, wid
+            if pick is None and goal != "even":          # no more to gain that way: the rest where they are worth most
+                goal = "even"
+                continue
+            if pick is None:                             # nothing gains by another hand: the first free place
+                pick = next((w for w in hands if s["hands"].get(w, 0) < self.slots(w)), None)
+                if pick is None:
+                    break
+            s["hands"][pick] = s["hands"].get(pick, 0) + 1
+        return self.hands_word()
+
+    def hands_word(self):
+        """Where the hands stand, and what the season will bring as they stand, in a line."""
+        flows = self.flows()
+        gains = ", ".join("%s %s%s" % (self.label(k), "+" if v >= 0 else "", number(v)) for k, v in flows.items()
+                          if abs(v) > 1e-9 and self.stocks.get(k, {}).get("show", True))
+        return "Idle: %d. This season: %s." % (self.idle(), gains or "nothing")
+
     def find_work(self, text):
         """A work from what was typed: its id, its name, the start of either, or its number in the list."""
         text = " ".join(str(text).lower().split())
@@ -640,6 +730,12 @@ class Realm:
                     for c in s["coming"]:
                         if not only or c["id"] in only:
                             c["strength"] = max(0.0, round(c["strength"] - by, 2))
+                elif key == "lair" and isinstance(val, dict):
+                    for sid, n in val.items():
+                        spec = self.sites.get(sid, {}).get("lair")
+                        if isinstance(spec, dict):
+                            now = max(0.0, min(float(spec.get("max", 99)), self.lair(sid) + self.f(n)(self.env())))
+                            s["sites"].setdefault(sid, {})["lair"] = round(now, 3)
                 elif key == "fall":
                     for hid in as_list(val):
                         self.fall((self._band or [None])[0] if hid == "who" else hid, news)
@@ -726,9 +822,38 @@ class Realm:
 
     def strengths(self, hid):
         """A hero in a line of numbers: what he is, his level, each strength as it stands."""
-        title = str(self.heroes.get(hid, {}).get("title") or "")
+        title = self.title(hid)
         bits = ["%s %s" % (k, number(self.stat(hid, k))) for k in self.stat_names if self.stat(hid, k)]
         return "%s%s %d: %s." % (title + ", " if title else "", "level", self.level(hid), ", ".join(bits) or "no strengths")
+
+    def title(self, hid):
+        """What a hero is: his ``title`` - or, by his level, one of his ``titles`` (the last for all higher)."""
+        h = self.heroes.get(hid, {})
+        titles = [str(t) for t in as_list(h.get("titles")) if t]
+        if titles:
+            return titles[min(len(titles), self.level(hid)) - 1]
+        return str(h.get("title") or "")
+
+    def train(self, hid, names, news):
+        """A hero has used a strength (or several): every third time (the realm's ``train``) it grows by one."""
+        h = self.state.get("heroes", {}).get(hid)
+        every = max(1, whole(self.spec.get("train"), TRAIN))
+        for name in as_list(names) if h is not None else ():
+            if name not in self.stat_names:
+                continue
+            done = h.setdefault("trained", {})
+            done[name] = done.get(name, 0) + 1
+            if done[name] % every == 0:
+                grown = h.setdefault("grown", {})
+                grown[name] = grown.get(name, 0) + 1
+                news.append(("%s's %s grows: %s." % (self.Hero(hid), name, number(self.stat(hid, name))), "success"))
+
+    def record(self, hid, text):
+        """A line in a hero's own story: when, and what he did."""
+        h = self.state.get("heroes", {}).get(hid)
+        if h is not None and text:
+            h.setdefault("done", []).append([self.date(), strip_marks(self.fill(text))])
+            del h["done"][:-30]
 
     def fall(self, hid, news, text=None):
         """A hero is lost for good: out of the roster, and he does not rise again."""
@@ -747,14 +872,21 @@ class Realm:
     def level(self, hid):
         return min(TOP, 1 + int(self.state.get("heroes", {}).get(hid, {}).get("deeds", 0)) // 2)
 
+    def to_next(self, hid):
+        """Deeds a hero is short of his next level (0 at the top)."""
+        deeds = int(self.state.get("heroes", {}).get(hid, {}).get("deeds", 0))
+        return 0 if self.level(hid) >= TOP else 2 - deeds % 2
+
     def stat(self, hid, name):
-        """A hero's strength of one kind: what the data says, and one more for each level won."""
+        """A hero's strength of one kind: what the data says, what it has grown by use (``train``), and
+        what he carries."""
         base = self.heroes.get(hid, {}).get(name, 0)
+        grown = float(self.state.get("heroes", {}).get(hid, {}).get("grown", {}).get(name, 0))
         carried = self.gear.get(self.state.get("heroes", {}).get(hid, {}).get("gear"), {}).get(name, 0)
         carried = float(carried) if isinstance(carried, (int, float)) and not isinstance(carried, bool) else 0.0
-        if isinstance(base, bool) or not isinstance(base, (int, float)) or not base:
-            return carried                               # what he carries counts whoever he is
-        return float(base) + self.level(hid) - 1 + carried
+        if isinstance(base, bool) or not isinstance(base, (int, float)):
+            base = 0
+        return float(base) + grown + carried
 
     # ------------------------------------------------------------------ #
     # workings (what a hero can do by his art, at home) and gear
@@ -812,7 +944,9 @@ class Realm:
                 if w.get("lasts"):
                     s.setdefault("lasting", {})[wid] = s["turn"] + max(1, int(self.f(w["lasts"])(e) + 1e-9))
                 self.do(w.get("do"), news)
+                self.train(hid, w.get("trains"), news)
                 if w.get("deed") and hid in s["heroes"]:
+                    self.record(hid, str(w.get("name") or wid))
                     self.deed(hid, news)
             else:
                 news.append((self.fill(w.get("fail_say") or "%s: it does not answer." % self.label(wid)), "warning"))
@@ -1034,7 +1168,10 @@ class Realm:
                 news.append((self.fill(task.get("say") or "%s: %s, done." % (name, str(task.get("name") or tid).lower())),
                              str(task.get("role", "success"))))
                 self.do(task.get("do"), news)
-                self.deed(hid, news)
+                if hid in s["heroes"]:
+                    self.record(hid, "%s, %s" % (str(task.get("name") or tid), self.label(sid)))
+                    self.train(hid, task.get("trains"), news)
+                    self.deed(hid, news)
                 self._band = None
                 self.occasion("task", tid, news)
             else:
@@ -1051,7 +1188,7 @@ class Realm:
 
     def deed(self, hid, news):
         h = self.state["heroes"][hid]
-        before = self.level(hid)
+        before, was_title = self.level(hid), self.title(hid)
         h["deeds"] += 1
         if self.level(hid) > before:
             spec = self.heroes[hid]
@@ -1062,10 +1199,12 @@ class Realm:
                     h["ask"] = 1                         # at a prompt the player is asked; else the data's name stands
                 news.append((self.fill(spec.get("named_text") or "%s has earned a name: %s."
                                        % (was[:1].upper() + was[1:], self.hero_name(hid))), "success"))
-            title = str(self.heroes[hid].get("title") or "")
-            bits = ["%s %s" % (k, number(self.stat(hid, k))) for k in self.stat_names if self.stat(hid, k)]
-            news.append(("%s is %s%d now%s." % (self.Hero(hid), title + " " if title else "level ", self.level(hid),
-                                                ": " + ", ".join(bits) if bits else ""), "success"))
+            title = self.title(hid)
+            if title and title != was_title:             # a new name for what he is
+                news.append(("%s is %s now, no more %s." % (self.Hero(hid), title, was_title), "success"))
+            else:
+                news.append(("%s is %s%d now." % (self.Hero(hid), title + " " if title else "level ", self.level(hid)),
+                             "success"))
 
     def hurt(self, hid, seasons):
         """A hero is carried home to mend."""
@@ -1105,6 +1244,8 @@ class Realm:
                 self._band = None
             for hid in band:
                 if hid in s["heroes"]:
+                    self.record(hid, "Stopped %s at %s" % (self.label(tid).lower(), self.label(sid)))
+                    self.train(hid, t.get("trains", "might"), news)
                     self.deed(hid, news)
             s.setdefault("fought", []).append([tid, 1])
             self.occasion("met", tid, news)
@@ -1146,8 +1287,10 @@ class Realm:
         else:
             t = self.threats[coming["id"]]
             s["coming"] = [c for c in s["coming"] if c is not coming]
-            news.append((str(t.get("reached_text") or "%s: at %s now." % (self.label(coming["id"]), self.label(sid))),
+            news.append((self.fill(t.get("reached_text") or "%s: at %s now." % (self.label(coming["id"]), self.label(sid))),
                          "warning"))
+            if t.get("holds"):                           # it stays: the place is its own until it is driven out
+                s["sites"].setdefault(sid, {})["held"] = {"id": coming["id"], "strength": coming["strength"]}
             self.do(t.get("on_reached"), news)
 
     # ------------------------------------------------------------------ #
@@ -1255,6 +1398,9 @@ class Realm:
         # heroes walk and do what they were sent to; what they carry wears
         self.step_heroes(news)
         self.wear_gear(news)
+        if self.sites:
+            self.retake(news)
+            self.grow_lairs(news)
         # threats that were sighted arrive; those that walk go a step
         for coming in list(s["coming"]):
             if s["result"]:
@@ -1636,9 +1782,17 @@ def moving_lines(realm, e):
                 continue
         against = realm.threats[c["id"]].get("against", "watch")
         guard = realm.label(against) if against in realm.values or against in realm.stocks else "Defence"
-        out.append(("text", "%s: strength %d, %s. %s %s - %s.%s" % (
-            realm.label(c["id"]), c["strength"], when, guard,
+        wants = str(realm.threats[c["id"]].get("wants") or "")
+        out.append(("text", "%s: strength %d, %s%s. %s %s - %s.%s" % (
+            realm.label(c["id"]), c["strength"], when, ", " + wants if wants else "", guard,
             number(realm.defence(c["id"], e)), next(word for p, word in ODDS if realm.odds(c, e) >= p), way), "combat"))
+    for sid in realm.sites:
+        held = s.get("sites", {}).get(sid, {}).get("held")
+        if held and e.get("seen_" + sid):
+            work = realm.sites[sid].get("work")
+            out.append(("text", "%s is held by %s, strength %d%s." % (
+                realm.label(sid)[:1].upper() + realm.label(sid)[1:], realm.label(held["id"]).lower(), held["strength"],
+                ": %s brings nothing" % realm.label(work).lower() if work in realm.works else ""), "combat"))
     return out
 
 
@@ -1646,7 +1800,7 @@ def hero_lines(realm):
     """Each hero in a line: who, what, where, and what he is about."""
     out = []
     for hid, h in realm.state.get("heroes", {}).items():
-        title = str(realm.heroes.get(hid, {}).get("title") or "")
+        title = realm.title(hid)
         who = "{character}%s{/} {hint}(%s%d){/}" % (realm.Hero(hid), title + " " if title else "", realm.level(hid))
         task = str(realm.tasks(h["path"][-1] if h["path"] else h["at"]).get(h["task"], {}).get("name") or h["task"] or "")
         if h["hurt"]:
@@ -1662,6 +1816,43 @@ def hero_lines(realm):
         gear = realm.label(h["gear"]).lower() if h.get("gear") else ""
         out.append("%s %s%s%s" % (who, where, " {hint}- rides a %s{/}" % mount if mount else "",
                                   " {hint}- carries a %s{/}" % gear if gear else ""))
+    return out
+
+
+def sheet_lines(realm, hid):
+    """A hero's own page: who and what, how far the next level is, each strength - what it was at
+    first, what it is, how near the next point - what he rides and carries, and what he has done."""
+    s = realm.state
+    h, spec = s["heroes"][hid], realm.heroes[hid]
+    every = max(1, whole(realm.spec.get("train"), TRAIN))
+    title, n = realm.title(hid), realm.to_next(hid)
+    full, part = ("■", "□") if True else ("#", "-")
+    out = [("{character}%s{/}%s  {hint}level %d %s%s{/}" % (
+        realm.Hero(hid), ", " + title if title else "", realm.level(hid),
+        full * (2 - n) + part * n if n else full * 2,
+        "  %d deed%s to the next" % (n, "" if n == 1 else "s") if n else "  the highest"), "default", " ")]
+    if spec.get("text"):
+        out.append((str(spec["text"]), "hint", " "))
+    for name in realm.stat_names:
+        now = realm.stat(hid, name)
+        base = spec.get(name, 0) if isinstance(spec.get(name, 0), (int, float)) and not isinstance(spec.get(name), bool) else 0
+        used = h.get("trained", {}).get(name, 0)
+        if not now and not used:
+            continue
+        carried = realm.gear.get(h.get("gear"), {}).get(name, 0) or 0
+        bits = ["%s at first" % number(base)] if now != base else []
+        if h.get("grown", {}).get(name):
+            bits.append("+%d by use" % h["grown"][name])
+        if carried:
+            bits.append("+%s carried" % number(carried))
+        bits.append("%d of %d toward the next" % (used % every, every))
+        out.append(("{key}%-6s{/} {item}%s{/}  {hint}%s{/}" % (name, number(now), ", ".join(bits)), "default", "   "))
+    where = strip_marks(hero_lines(realm)[list(s["heroes"]).index(hid)]).split(") ", 1)[-1]
+    out.append((where[:1].upper() + where[1:] + ".", "default", " "))
+    for when, what in (h.get("done") or [])[-6:]:
+        out.append(("%s: %s" % (when, what), "hint", "   "))
+    if not h.get("done"):
+        out.append(("Nothing is sung of %s yet." % realm.hero_name(hid), "hint", "   "))
     return out
 
 
@@ -1724,7 +1915,7 @@ def named_layout(realm, layout):
     return walk(layout)
 
 
-def panel_lines(realm, ui, models=None, planets=None, height=None):
+def panel_lines(realm, ui, models=None, planets=None, height=None, cells=False):
     """The realm's own screen (its ``"panels"``: engine/panels.py) as lines to write, its widgets showing
     the realm's values by name (stocks, works, hands...) - or [] if it has none, or the screen is too
     narrow for it. ``"lines"`` in the layout is how many rows it takes (14)."""
@@ -1752,9 +1943,38 @@ def panel_lines(realm, ui, models=None, planets=None, height=None):
     rows = view.rows(min(wide, 160), max(5, min(40, int(height or layout.get("lines", 14) or 14))), realm.env(),
                      float(realm.state.get("season", 0)), unicode=ui.term.unicode,
                      parts={"map": lambda w, h: march_rows(realm, w, h, ui.term.unicode, ink)} if realm.sites else None)
+    if cells:
+        return rows
     paint = Painter(ui.term.color_depth, getattr(ui.term, "subst", None) if ui.term.unicode else None)
     reset = "\x1b[0m" if ui.term.color_depth else ""
     return [paint.cells(r, ui.term.unicode) + reset for r in rows]
+
+
+def strip_lines(realm, ui, most=3):
+    """The realm in two or three lines, for a window too narrow for its panels (a phone held upright): the
+    date and the tide, then every stock and shown value, as many to a line as fit."""
+    e = realm.env()
+    sky = realm.forecast()
+    lines = ["{key}%s{/}%s" % (realm.date(), " {hint}%s{/}" % (" > ".join(sky)) if sky else "")]
+    bits = []
+    for k, st in realm.stocks.items():
+        if st.get("show", True):
+            bits.append("%s %s" % (realm.label(k), number(realm.state["stocks"].get(k, 0))))
+    bits += ["%s %s" % (realm.label(k), number(e[k])) for k, v in realm.values.items() if v.get("show")]
+    bits.append("%s %d" % (realm.folk_name().capitalize(), realm.state["people"]))
+    if realm.idle():
+        bits.append("Idle %d" % realm.idle())
+    wide, line = max(20, ui.width - 2), ""
+    for bit in bits:
+        if line and len(line) + 2 + len(bit) > wide:
+            lines.append(line)
+            line = ""
+        line = (line + "  " if line else "") + bit
+    if line:
+        lines.append(line)
+    if len(lines) > most:                                # (no room for them all: the first lines of them)
+        lines = lines[:most]
+    return [" " + ui.fmt(realm.fill(l), "default") for l in lines]
 
 
 def march_rows(realm, w, h, unicode=True, ink=(255, 176, 40)):
@@ -1786,7 +2006,10 @@ def march_rows(realm, w, h, unicode=True, ink=(255, 176, 40)):
         at = site.get("at")
         if not (seen or site.get("rumour")) or not isinstance(at, (list, tuple)) or len(at) != 2:
             continue
-        sign = str(site.get("sign") or realm.label(sid).upper())[:max(3, w - 4)]
+        sign = str(site.get("sign") or realm.label(sid).upper())
+        if seen and site.get("work") in realm.works and realm.slots(site["work"]):    # the hands at its work
+            sign += " %d/%d" % (s["hands"].get(site["work"], 0), realm.slots(site["work"]))
+        sign = sign[:max(3, w - 4)]
         bw = len(sign) + 4
         x = max(0, min(w - bw, int(round(float(at[0]) / 100.0 * (w - 1) - bw / 2.0))))
         y = max(0, min(h - 3, int(round(float(at[1]) / 100.0 * (h - 1) - 1))))
@@ -1833,6 +2056,8 @@ def march_rows(realm, w, h, unicode=True, ink=(255, 176, 40)):
     for sid, (x, y, bw, sign, seen) in shown.items():
         site = realm.sites[sid]
         tone = TONES.get(site.get("tone"), ink) if seen else faint
+        if seen and s.get("sites", {}).get(sid, {}).get("held"):
+            tone = hot
         home = (tuple(int(c * 0.18) for c in ink) if sid == realm.hold else None)
         put(x, y, box[0] + box[1] * (bw - 2) + box[2], tone, home)
         put(x, y + 1, box[3] + " " * (bw - 2) + box[3], tone, home)
@@ -1852,6 +2077,9 @@ def march_rows(realm, w, h, unicode=True, ink=(255, 176, 40)):
         tags += [("%s %d" % (threat, c["strength"]), hot) for c in s["coming"]
                  if c.get("site") == sid and c.get("path") is not None
                  and c["leg"] == realm.roads[sid][c["path"][0]][0]]
+        held = s.get("sites", {}).get(sid, {}).get("held")
+        if held and seen:                                # something holds the place
+            tags.append(("%s %d" % (threat, held["strength"]), hot))
         if len(tags) > 2:                                # a crowd: the first, and how many more
             tags = tags[:1] + [("%s +%d" % (hero, len(tags) - 1), (255, 255, 255))]
         for text, fg in tags:
@@ -1863,7 +2091,10 @@ def march_rows(realm, w, h, unicode=True, ink=(255, 176, 40)):
                 or next((p for p in spots if free(p[0], p[1], n)), None)
             if spot:
                 put(spot[0], spot[1], text, fg)
-        kind = (str(site.get("kind") or "") if seen else str(site.get("rumour_text") or ""))[:bw - 1]
+        kind = str(site.get("kind") or "") if seen else str(site.get("rumour_text") or "")
+        if seen and isinstance(site.get("lair"), dict) and realm.lair(sid) >= 1:     # how strong the lair has grown
+            kind = ("%s %s %d" % (kind, threat, int(realm.lair(sid)))).strip()
+        kind = kind[:bw - 1]
         if kind and sid != realm.hold and free(x + 1, y + 3, len(kind)):
             put(x + 1, y + 3, kind, tuple(int(c * 0.6) for c in tone))
 
@@ -1900,6 +2131,65 @@ def march_rows(realm, w, h, unicode=True, ink=(255, 176, 40)):
     return rows
 
 
+ARRANGE = ("feed", "guard", "even")
+
+
+def works_rows(realm):
+    """Each work that takes hands: its name, its hands of its places, what one more hand would bring."""
+    s = realm.state
+    rows = []
+    for wid, w in realm.works.items():
+        if realm.slots(wid):
+            rows.append([realm.label(wid), "%d/%d" % (s["hands"].get(wid, 0), realm.slots(wid)), hand_brings(realm, wid)])
+    return rows
+
+
+def hand_brings(realm, wid):
+    """What one hand at a work brings a season, in words: the stocks it yields, the shown values it raises."""
+    s = realm.state
+    have = s["hands"].get(wid, 0)
+    one = have + 1 if have < realm.slots(wid) else have       # the next hand - or, at a full work, the last one
+    if one < 1:
+        return ""
+    def at(n):
+        s["hands"][wid] = n
+        e = realm.env()
+        return realm.flows(e), {k: e[k] for k, v in realm.values.items() if v.get("show")}
+    try:
+        (f1, v1), (f0, v0) = at(one), at(one - 1)
+    finally:
+        s["hands"][wid] = have
+    bits = ["%s %s%s" % (realm.label(k), "+" if f1[k] - f0.get(k, 0) > 0 else "", number(f1[k] - f0.get(k, 0)))
+            for k in f1 if abs(f1[k] - f0.get(k, 0)) > 1e-9 and realm.stocks.get(k, {}).get("show", True)]
+    bits += ["%s %s%s" % (realm.label(k), "+" if v1[k] - v0[k] > 0 else "", number(v1[k] - v0[k]))
+             for k in v1 if abs(v1[k] - v0[k]) > 1e-9]
+    return ", ".join(bits)
+
+
+def hands_menu(realm):
+    """The hands as one menu: a slider for each work (left and right move a household), what a hand
+    brings beside it, the season's gains under them as they change, and three ways to set them all."""
+    from . import menu as menus
+    s = realm.state
+
+    def moved(item, m):
+        realm.put(item.id[4:], int(item.value))
+        item.value = s["hands"].get(item.id[4:], 0)       # (no more than the places and the idle hands allow)
+        for other in m.holder().items:
+            if other.id.startswith("put "):
+                other.hint = hand_brings(realm, other.id[4:])
+        m.said = realm.hands_word()
+    items = [{"id": "put " + wid, "kind": "slide", "label": realm.label(wid), "value": s["hands"].get(wid, 0),
+              "low": 0, "high": realm.slots(wid), "hint": hand_brings(realm, wid), "on": moved}
+             for wid in realm.works if realm.slots(wid)]
+    items.append({"kind": "head"})
+    items += [{"id": "hands feed", "label": "Feed first", "hint": "Every hand where it feeds the most."},
+              {"id": "hands guard", "label": "Man the wall", "hint": "Every hand where it guards the most."},
+              {"id": "hands even", "label": "Evenly", "hint": "A hand at a time, wherever it is worth most."}]
+    m = menus.Menu(title="Hands", items=items, hint=realm.hands_word())
+    return m
+
+
 def work_items(realm, kind):
     """What can be built (or found) as the items of a menu: each one's id is the order that does it."""
     out = []
@@ -1923,15 +2213,8 @@ def orders_menu(realm, arts=(), game_menu=True):
     for kind, label in (("build", "Build"), ("find", "Learn")):
         if any((w.get("finding") and kind == "find") or (not w.get("finding") and kind == "build") for w in realm.works.values()):
             items.append({"label": label, "items": work_items(realm, kind)})
-    hands = []
-    for wid, w in realm.works.items():
-        if w.get("hands") and s["works"].get(wid, 0):
-            have, most = s["hands"].get(wid, 0), realm.slots(wid)
-            for n in sorted({0, max(0, have - 1), min(most, have + 1), most} - {have}):
-                if n <= have or realm.idle() >= n - have:
-                    hands.append({"id": "put %d %s" % (n, wid), "label": "%s: %d of %d  ->  %d" % (realm.label(wid), have, most, n)})
-    if hands:
-        items.append({"label": "Hands to the works", "hint": "Idle: %d" % realm.idle(), "items": hands})
+    if any(realm.slots(wid) for wid in realm.works):
+        items.append({"id": "hands", "label": "Hands to the works", "hint": realm.hands_word()})
     for hid, h in s.get("heroes", {}).items():
         mine = []
         seen = [sid for sid in realm.sites if e.get("seen_" + sid)]
@@ -1950,6 +2233,7 @@ def orders_menu(realm, arts=(), game_menu=True):
                               "hint": realm.fill(task.get("text") or ""), "locked": why or None})
             if there:
                 mine.append({"label": "%s (%s)" % (realm.label(sid), far), "items": there})
+        mine.insert(0, {"id": "hero %s" % hid, "label": "Who %s is" % realm.hero_name(hid), "hint": realm.strengths(hid)})
         for wid, w in realm.workings.items():
             why = realm.working_why_not(hid, wid)
             mine.append({"id": "%s %s %s" % (str(w.get("verb") or "use"), hid, wid), "label": realm.label(wid),
@@ -1959,8 +2243,8 @@ def orders_menu(realm, arts=(), game_menu=True):
                 mine.append({"id": "give %s %s" % (gid, hid), "label": "Take the %s" % realm.label(gid).lower(),
                              "hint": realm.fill(realm.gear[gid].get("text") or "")})
         if mine:
-            items.append({"label": realm.Hero(hid), "hint": strip_marks(hero_lines(realm)[list(s["heroes"]).index(hid)]),
-                          "items": mine})
+            items.append({"label": realm.Hero(hid), "note": realm.strengths(hid).rstrip("."),
+                          "hint": strip_marks(hero_lines(realm)[list(s["heroes"]).index(hid)]), "items": mine})
     look = [{"id": "look", "label": "How it stands"}, {"id": "works", "label": "The works"}, {"id": "sky", "label": "The sky"},
             {"id": "news", "label": "The news again"}]
     if realm.sites:
@@ -2006,16 +2290,19 @@ def view_of(realm):
     return got
 
 
-def keep_screen(ui, realm):
+def keep_screen(ui, realm, clear=True):
     """Draws the realm's panels at the top of the screen and keeps them there (``Term.pin_block``), as
-    tall as the layout says or the window allows. True if they are kept; False (and nothing is written)
-    where that cannot be done, or the view is words."""
+    tall as the layout says or the window allows; in a window too narrow for panels, a strip of two or
+    three lines instead (``strip_lines``). True if they are kept; False (and nothing is written) where
+    that cannot be done, or the view is words."""
     layout = realm.spec.get("panels")
     if view_of(realm) != "screen" or not isinstance(layout, dict):
         return False
     term = ui.term
     if not (term.is_tty and term.ansi):
         return False
+    if ui.width < 60:
+        return term.pin_block(strip_lines(realm, ui), under=8, clear=clear)
     want = max(5, min(40, int(layout.get("lines", 14) or 14)))
     tall = min(want, term.rows - 10)                     # ten rows at the least for the words and the prompt
     if tall < min(want, 12):
@@ -2023,7 +2310,36 @@ def keep_screen(ui, realm):
             term.unpin()
         return False
     lines = panel_lines(realm, ui, getattr(realm, "models", None), getattr(realm, "planets", None), height=tall)
-    return bool(lines) and term.pin_block(lines)
+    return bool(lines) and term.pin_block(lines, clear=clear)
+
+
+def menu_over(ui, realm, m):
+    """A menu shown over the realm's screen where that is kept - the panels stay, dimmed, behind it, and
+    what was under them is there again after - and the usual way anywhere else. Returns what was chosen."""
+    from . import menu as menus
+    term = ui.term
+    if not (menus.able(ui) and term.pinned and term.pin_n > 1):
+        return menus.show(ui, m)
+    from .frame import Screen
+    from .keys import KeyReader
+    layout = realm.spec.get("panels")
+    term.unpin()
+    screen = Screen(term, KeyReader(), {}, False)
+    screen.start()
+    try:
+        W, H = screen.size()
+        back = []
+        if ui.width >= 60 and isinstance(layout, dict):
+            tall = max(5, min(int(layout.get("lines", 14) or 14), H - 2))
+            back = [list(r)[:W] for r in panel_lines(realm, ui, getattr(realm, "models", None),
+                                                     getattr(realm, "planets", None), height=tall, cells=True)]
+        back = [r + [(" ", None, None)] * (W - len(r)) for r in back][:H - 2]
+        back += [[(" ", None, None)] * W for _ in range(H - 2 - len(back))]
+        got = menus.over(screen, m, back, ui)
+    finally:
+        screen.stop()
+    keep_screen(ui, realm, clear=False)
+    return got
 
 
 def show(ui, realm):
@@ -2042,6 +2358,9 @@ def show(ui, realm):
         if not lines:                                    # too narrow for panels: the page in words
             tell(ui, status_lines(realm), realm.fill)
             return
+    elif ui.width < 60:                                  # a strip is kept: it has no room for the works
+        tell(ui, status_lines(realm), realm.fill)
+        return
     tell(ui, status_lines(realm, brief=True), realm.fill)
 
 
@@ -2073,10 +2392,6 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None):
         from . import menu as menus
         return menus.able(ui)
 
-    def whole_screen():
-        """A long menu wants the whole screen: the kept panels give it up, and are drawn again after."""
-        if ui.term.pinned and ui.term.pin_n > 1:
-            ui.term.clear_screen()
 
     def choose(r, event, options, news):
         report(news)
@@ -2176,9 +2491,7 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None):
         if verb in ("quit", "q", "exit"):
             return "quit"
         if verb in ("orders", "o", "order"):
-            from . import menu as menus
-            whole_screen()
-            got = menus.show(ui, orders_menu(realm, arts, bool(menu)))
+            got = menu_over(ui, realm, orders_menu(realm, arts, bool(menu)))
             queued = got.id if got is not None and got.id and got.id != "back" else None
             continue
         if verb in ("view", "screen", "text"):
@@ -2203,8 +2516,7 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None):
             kind = "build" if verb in ("build", "b") else "find"
             if not rest and keys():                      # what can be built, as a menu
                 from . import menu as menus
-                whole_screen()
-                got = menus.show(ui, menus.Menu(title=kind.capitalize(), items=work_items(realm, kind)))
+                got = menu_over(ui, realm, menus.Menu(title=kind.capitalize(), items=work_items(realm, kind)))
                 queued = got.id if got is not None and got.id != "back" else None
                 continue
             if not rest:
@@ -2220,6 +2532,19 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None):
             say(text, "success" if done else "error")
             if done:
                 sfx("craft")
+        elif verb in ("hands", "hand") and (not rest or rest[0].lower() in ARRANGE):
+            if rest:
+                say(realm.arrange(rest[0].lower()))
+            elif keys():
+                got = menu_over(ui, realm, hands_menu(realm))
+                queued = got.id if got is not None and got.id.startswith("hands ") else None
+                if queued is None:
+                    say(realm.hands_word(), "hint")
+            else:
+                tell(ui, [("table", works_rows(realm), ["Work", "Hands", "A hand brings"])], realm.fill)
+                first = next((wid for wid in realm.works if realm.slots(wid)), "work")
+                say(realm.hands_word() + " {key}put 2 %s{/}; {key}hands feed{/}, {key}hands guard{/}, "
+                    "{key}hands even{/} set them all." % first, "hint")
         elif verb in ("put", "set", "hands") or (len(words) == 2 and (words[1].lstrip("+-").isdigit())
                                                  and realm.find_work(words[0])):
             if verb not in ("put", "set", "hands"):
@@ -2298,6 +2623,10 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None):
             hid = named(realm.heroes, rest[0] if rest else "", s.get("heroes", {}))
             done, text = realm.rename(hid, " ".join(rest[1:])) if hid else (False, "Say who, and the name: {key}name ilka Kara{/}.")
             say(text, "success" if done else "error")
+        elif verb in ("hero", "heroes", "sheet", "who") and realm.heroes and rest and \
+                named(realm.heroes, " ".join(rest), s.get("heroes", {})):
+            for text, role, indent in sheet_lines(realm, named(realm.heroes, " ".join(rest), s.get("heroes", {}))):
+                say(text, role, indent)
         elif verb in ("heroes", "roster", "hero") and realm.heroes:
             lines = hero_lines(realm)
             for l in lines or ["{hint}No hero stands with the hold yet.{/}"]:
@@ -2305,9 +2634,8 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None):
             for hid in s.get("heroes", {}):
                 bits = ["%s %s" % (k, number(realm.stat(hid, k))) for k in realm.stat_names if realm.stat(hid, k)]
                 text = str(realm.heroes[hid].get("text") or "")
-                deeds = s["heroes"][hid]["deeds"]
-                more = "" if realm.level(hid) >= TOP else " %d deed%s to the next level." % (
-                    2 - deeds % 2, "" if 2 - deeds % 2 == 1 else "s")
+                n = realm.to_next(hid)
+                more = " %d deed%s to the next level." % (n, "" if n == 1 else "s") if n else ""
                 say("%s: %s.%s %s" % (realm.Hero(hid), ", ".join(bits) or "no strengths", more, text), "hint", "   ")
         elif verb in ("map", "m", "sites", "land") and realm.sites:
             for text, role, indent in map_lines(realm):
@@ -2449,7 +2777,7 @@ def play_scene(game, scene):
 # Checking
 # --------------------------------------------------------------------------- #
 EFFECTS = ("say", "role", "stock", "people", "work", "set", "clear", "threat", "random", "game", "win", "lose",
-           "if", "then", "else", "hero", "mount", "rise", "fall", "gear", "weaken")
+           "if", "then", "else", "hero", "mount", "rise", "fall", "gear", "weaken", "lair")
 
 
 def problems(data):
@@ -2565,6 +2893,14 @@ def problems(data):
                     for tid in as_list(val.get("threat")) if isinstance(val, dict) else ():
                         if tid not in r.threats:
                             out.append("%s: %s weakens the threat '%s', which there is none of" % (where, what, tid))
+                if "lair" in eff:
+                    if not isinstance(eff["lair"], dict):
+                        out.append("%s: %s lair should be an object: a site and how much" % (where, what))
+                    else:
+                        for sid, n in eff["lair"].items():
+                            if not isinstance(r.sites.get(sid, {}).get("lair"), dict):
+                                out.append("%s: %s changes the lair at '%s', where there is none" % (where, what, sid))
+                            read("%s lair %s" % (what, sid), n)
                 if "mount" in eff:
                     if not isinstance(eff["mount"], dict):
                         out.append("%s: %s mount should be an object: a hero (or \"who\") and a mount" % (where, what))
@@ -2641,8 +2977,11 @@ def problems(data):
                 out.append("%s: %s has no road from '%s' to where it is bound" % (where, what, t["from"]))
             if t.get("from") in r.sites and "field" not in t and "might" not in r.stat_names:
                 out.append("%s: %s walks, and no hero has 'might' to meet it with: give it a field" % (where, what))
-            for key in ("on_held", "on_lost", "on_met", "on_reached"):
+            for key in ("on_held", "on_lost", "on_met", "on_reached", "on_retaken"):
                 effects("%s %s" % (what, key), t.get(key))
+            if t.get("holds") and t.get("to") in (None, r.hold):
+                out.append("%s: %s holds what it reaches, so it needs a site to go to (\"to\") that is not the hold"
+                           % (where, what))
         if spec.get("sites") is not None and not isinstance(spec["sites"], dict):
             out.append("%s: sites should be an object of sites" % where)
         if r.sites and sum(1 for v in r.sites.values() if v.get("hold")) != 1:
@@ -2665,6 +3004,16 @@ def problems(data):
                     out.append("%s: %s has a road to '%s', which is not another site" % (where, what, b))
                 elif isinstance(n, bool) or not isinstance(n, int) or n < 1:
                     out.append("%s: %s road to '%s' should take a whole number of seasons, 1 or more" % (where, what, b))
+            if "work" in site and site["work"] not in r.works:
+                out.append("%s: %s work '%s' is not a work" % (where, what, site["work"]))
+            lair = site.get("lair")
+            if lair is not None and not isinstance(lair, dict):
+                out.append("%s: %s lair should be an object: start, grows, max" % (where, what))
+            elif lair:
+                read(what + " lair grows", lair.get("grows", 0))
+                for key in ("start", "max"):
+                    if key in lair and (isinstance(lair[key], bool) or not isinstance(lair[key], (int, float))):
+                        out.append("%s: %s lair %s should be a number" % (where, what, key))
             at = site.get("at")
             if at is not None and not (isinstance(at, list) and len(at) == 2 and all(
                     isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 100 for v in at)):

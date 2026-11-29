@@ -53,6 +53,20 @@ Notable changes to CLIo. Versions follow [semantic versioning](https://semver.or
 - **Orders from a menu**: `orders` (`o`) is everything a realm can be told, as one menu in the
   game's menu look - seasons, works, hands, heroes and where to send them, workings, gear, the
   view; `build` and `find` alone, and an event's choices, are menus too.
+- **Menus over the realm's screen**: where the panels are kept, `orders`, `build`, `find` and
+  `hands` are drawn over them and what was under them is there again after
+  (`Term.pin_block(..., clear=False)`); a window too narrow for panels keeps a strip of two or
+  three lines instead.
+- **Hands as one screen**: `hands` - a slider for each work, what a hand brings, the season's
+  gains as they change; `hands feed | guard | even` set them all; a site's `"work"` shows its
+  hands on the map.
+- **Strengths grow by use**: `trains` on a task, a working or a threat; every third use
+  (`"train"`) the strength grows by one. A level gives a title of `titles` and no longer adds
+  to strengths. `hero NAME`: a hero's own page, with what he has done. A realm may start with
+  no heroes.
+- **Lairs and taken sites**: a site's `lair` grows by the season (`lair_<site>`, the effect
+  `lair`); a walking threat that `holds` stays at the site it reaches and stops its work until
+  heroes drive it out (`held_<site>`, `on_retaken`); `wants` says what a threat is after.
 - A realm's panels say names by id, can be wider than the text (`"width"`), and a text widget
   can be in line letters (`"letters": true`); `tide_next` and `tide_after` are the tide ahead.
 

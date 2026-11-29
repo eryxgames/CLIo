@@ -410,8 +410,8 @@ class LandTests(unittest.TestCase):
         r.deed("ilka", [])
         news = []
         r.deed("ilka", news)
-        self.assertEqual((r.level("ilka"), r.stat("ilka", "might"), r.stat("ilka", "voice")), (2, 4, 0))
-        self.assertEqual(news, [("Ilka is Rider 2 now: might 4.", "success")])
+        self.assertEqual((r.level("ilka"), r.stat("ilka", "might"), r.stat("ilka", "voice")), (2, 3, 0))
+        self.assertEqual(news, [("Ilka is Rider 2 now.", "success")])
 
     def test_a_hero_joins_by_an_effect(self):
         r = land()
@@ -482,7 +482,7 @@ class LandTests(unittest.TestCase):
 
     def test_texts_say_names_by_id_and_a_hero_can_be_named(self):
         r = land(words={"folk": "the Marsh folk"})
-        r.spec["sites"]["fen"]["tasks"]["clear"]["say"] = "{who} quiets {name:fen} for {name:folk}. {Name:sen} sings of it."
+        r.spec["sites"]["fen"]["tasks"]["clear"]["say"] = "{Who} quiets {name:fen} for {name:folk}. {Name:sen} sings of it."
         self.assertEqual(r.fill("{Name:fen} and {name:ilka}, {name:food}, {name:nobody}, {key}x{/}"),
                          "The Fen and Ilka, Food, {name:nobody}, {key}x{/}")
         self.assertEqual(r.rename("ilka", "  Kara {of}  the Scarp and a great many more words "),
@@ -509,7 +509,7 @@ class LandTests(unittest.TestCase):
         news = []
         r.deed("sen", news)
         r.deed("sen", news)
-        self.assertEqual(news, [("The child has earned a name: Sen.", "success"), ("Sen is Weaver 2 now: voice 3.", "success")])
+        self.assertEqual(news, [("The child has earned a name: Sen.", "success"), ("Sen is Weaver 2 now.", "success")])
         self.assertEqual((r.hero_name("sen"), r.state["heroes"]["sen"]["ask"]), ("Sen", 1))
         bad = dict(HOLD, **copy.deepcopy(spec))
         bad["heroes"]["sen"]["named_at"] = 9
@@ -757,6 +757,121 @@ class LandTests(unittest.TestCase):
                      "Ilka (Rider 1) at the Hold - carries a spear", "Ilka: might 5."):
             self.assertIn(part, flat)
 
+    def test_strengths_grow_by_use_and_titles_change(self):
+        spec = copy.deepcopy(LAND)
+        spec["heroes"]["ilka"]["titles"] = ["Rider", "Outrider", "Road-captain"]
+        spec["sites"]["fen"]["tasks"]["fish"] = {"name": "Fish", "once": False, "trains": ["might", "voice", "luck"],
+                                                 "do": [{"stock": {"food": 1}}]}
+        spec["threats"]["boars"]["trains"] = "voice"
+        r = land(**spec)
+        r.state["heroes"]["ilka"]["at"] = "fen"
+        told = []
+        for _ in range(3):
+            r.send("ilka", "fen", "fish")
+            told += r.end_season()
+        self.assertIn(("Ilka's might grows: 4.", "success"), told)
+        self.assertIn(("Ilka's voice grows: 1.", "success"), told)          # one she had none of
+        self.assertIn(("Ilka is Outrider now, no more Rider.", "success"), told)
+        h = r.state["heroes"]["ilka"]
+        self.assertEqual((r.stat("ilka", "might"), r.stat("ilka", "voice"), h["trained"], h["grown"], r.title("ilka")),
+                         (4, 1, {"might": 3, "voice": 3}, {"might": 1, "voice": 1}, "Outrider"))
+        self.assertEqual((r.level("ilka"), r.to_next("ilka"), len(h["done"]), h["done"][0][1]), (2, 1, 3, "Fish, the Fen"))
+        self.assertEqual(land(train=1, **spec).spec["train"], 1)
+        r.do({"threat": "boars"}, [])
+        r.end_season()
+        r.end_season()                                                       # Sen stops them at the ford: his voice is used
+        self.assertEqual(r.state["heroes"]["sen"]["trained"], {"voice": 1})
+        self.assertEqual(r.state["heroes"]["sen"]["done"][-1][1], "Stopped boars at the Ford")
+        lines = [R.strip_marks(t) for t, _r, _i in R.sheet_lines(r, "ilka")]
+        self.assertEqual(lines[0], "Ilka, Outrider  level 2 ■□  1 deed to the next")
+        self.assertIn("might  4  3 at first, +1 by use, 0 of 3 toward the next", lines)
+        self.assertIn("voice  1  0 at first, +1 by use, 0 of 3 toward the next", lines)
+        self.assertTrue(any(l.startswith("Year 3") and l.endswith(": Fish, the Fen") for l in lines))
+        self.assertIn("Nothing is sung of Sen yet.", [R.strip_marks(t) for t, _r, _i in R.sheet_lines(land(**spec), "sen")])
+
+        def change(blob):
+            blob["ford"].update(copy.deepcopy(spec))
+            del blob["ford"]["sites"]["cave"]
+        flat = " ".join(Session(PlayTests.game(self, {"realms.json": change}), ["hero ilka", "sheet bob", "quit"],
+                                seed=3).run().split())
+        self.assertIn("Ilka, Rider level 1 □□ 2 deeds to the next", flat)
+        self.assertIn("might 3 0 of 3 toward the next", flat)
+
+    def test_a_realm_can_begin_with_no_heroes(self):
+        spec = copy.deepcopy(LAND)
+        for h in spec["heroes"].values():
+            h.pop("start", None)
+        spec["heroes"]["ost"]["rise"] = {"on": "built", "chance": "1 if heroes == 0 else 0"}
+        spec["heroes"]["sen"]["rise"] = {"on": "built", "chance": "1 if heroes == 0 else 0"}
+        r = land(**spec)
+        self.assertEqual((r.state["heroes"], r.env()["heroes"], r.env()["might"]), ({}, 0, 0))
+        self.assertEqual(R.hero_lines(r), [])
+        r.state["stocks"].update(stone=20, wood=20)
+        self.assertIn("Sen steps out from among the people.", r.build("wall")[1])
+        r.state["used"] = {}
+        r.build("gate")
+        self.assertEqual(list(r.state["heroes"]), ["sen"])                   # the first one only
+        self.assertEqual(R.problems(Data({"hold": dict(HOLD, **spec)})), [])
+
+    def test_lairs_grow_and_a_threat_takes_a_site_until_it_is_driven_out(self):
+        spec = copy.deepcopy(LAND)
+        spec["works"] = dict(HOLD["works"], weir={"start": 1, "staff": 1, "hands": 2, "yields": {"wood": 2}})
+        spec["sites"]["ford"]["work"] = "weir"
+        spec["sites"]["fen"]["lair"] = {"start": 2, "grows": "0.5 + (1 if frost else 0)", "max": 4, "grow_text": "{Name:fen} stirs."}
+        spec["sites"]["fen"]["tasks"]["clear"]["do"].append({"lair": {"fen": -3}})
+        spec["threats"]["crows"].update(holds=True, strength="lair_fen + 1", wants="after the weir", deadly=0, hurt=1,
+                                        on_retaken=[{"stock": {"food": 2}}])
+        r = land(**spec)
+        self.assertEqual((r.lair("fen"), r.env()["lair_fen"], r.lair("ford"), r.env()["held_ford"]), (2, 2, 0, 0))
+        r.send("sen", "hold")
+        r.end_season()                                                       # Thaw: half a point
+        news = r.end_season()                                                # Long Day: another half, and it is 3
+        self.assertIn(("The Fen stirs.", "warning"), news)
+        self.assertEqual(r.lair("fen"), 3)
+        r.end_season()                                                       # Frost: a point and a half, to its most
+        self.assertEqual(r.lair("fen"), 4)
+        drawn = land(**dict(spec, sites=dict(spec["sites"], fen=dict(spec["sites"]["fen"], at=[50, 10]),
+                                             hold=dict(spec["sites"]["hold"], at=[50, 90]))))
+        self.assertTrue(any("lair ▲ 2" in "".join(c[0] for c in row) for row in R.march_rows(drawn, 40, 14)))
+        r.do({"threat": "crows"}, [])
+        self.assertEqual(r.state["coming"][0]["strength"], 5)
+        wood = r.flows()["wood"]
+        r.end_season()
+        news = r.end_season()                                                # nobody at the ford: they take it
+        self.assertEqual(r.state["sites"]["ford"]["held"], {"id": "crows", "strength": 5})
+        e = r.env()
+        self.assertEqual((e["held_ford"], e["weir_hands"], r.hands_at("weir"), r.state["hands"]["weir"]), (1, 0, 0, 1))
+        self.assertEqual(r.flows()["wood"], wood - 2)
+        text = " ".join(l[1] for l in R.status_lines(r) if l[0] == "text")
+        self.assertIn("The Ford is held by crows, strength 5: weir brings nothing.", text)
+        r.send("ilka", "ford")                                               # might 3 against 5: she is carried home
+        r.end_season()
+        news = r.end_season()
+        self.assertIn(("Ilka cannot hold crows at the Ford, and is carried home.", "combat"), news)
+        self.assertEqual(r.env()["held_ford"], 1)
+        r.state["sites"]["ford"]["held"]["strength"] = 1
+        r.state["heroes"]["ilka"].update(hurt=0, at="ford")
+        food = r.state["stocks"]["food"]
+        news = r.end_season()
+        self.assertIn(("Crows: stopped at the Ford by Ilka.", "success"), news)
+        self.assertEqual((r.env()["held_ford"], r.hands_at("weir")), (0, 1))
+        self.assertEqual(r.state["heroes"]["ilka"]["trained"], {"might": 1})
+        r.do({"lair": {"fen": -3}}, [])
+        self.assertEqual(r.lair("fen"), 1)
+        r.do({"threat": "boars"}, [])                                        # one bound for the hold says what it is after
+        r.spec["threats"]["boars"]["wants"] = "after the stores"
+        self.assertIn("in 5 seasons, after the stores. Watch", " ".join(l[1] for l in R.status_lines(r) if l[0] == "text"))
+        self.assertEqual(R.problems(Data({"hold": dict(HOLD, **spec)})), [])
+        bad = copy.deepcopy(dict(HOLD, **spec))
+        bad["sites"]["ford"]["work"] = "mill"
+        bad["sites"]["fen"]["lair"]["grows"] = "soon"
+        bad["threats"]["boars"]["holds"] = True
+        bad["sites"]["fen"]["tasks"]["clear"]["do"].append({"lair": {"ford": 1}})
+        text = "\n".join(R.problems(Data({"hold": bad})))
+        for part in ("site 'ford' work 'mill' is not a work", "lair grows reads soon", "threat 'boars' holds what it reaches",
+                     "changes the lair at 'ford', where there is none"):
+            self.assertIn(part, text)
+
     def test_what_is_wrong_with_a_land_is_said(self):
         self.assertEqual(R.problems(Data({"hold": dict(HOLD, **LAND)})), [])
         bad = copy.deepcopy(dict(HOLD, **LAND))
@@ -845,6 +960,25 @@ class KeptScreenTests(unittest.TestCase):
         self.assertEqual(R.view_of(Realm(dict(HOLD, panels={}), "hold")), "screen")
         self.assertEqual(R.view_of(hold()), "text")
 
+    def test_a_narrow_window_keeps_a_strip_and_a_menu_goes_over_the_screen(self):
+        from screen_emu import render
+        t, r, outcome = self.played(["e", "3", "quit"], rows=40, cols=44)
+        out = t.out.getvalue()
+        strip = R.strip_lines(r, type("U", (), {"width": 44, "fmt": staticmethod(lambda text, role: R.strip_marks(text))})())
+        self.assertLessEqual(len(strip), 3)
+        self.assertIn("\x1b[%d;40r" % (len(strip) + 1), out)                 # a strip is kept, not panels
+        seen = render(out, 44, 40)
+        self.assertIn("Year 1, High Sun", seen[0])
+        self.assertIn("Food", seen[1])
+        self.assertNotIn("STORES", out)
+        self.assertIn("Work", "\n".join(seen[len(strip):]))                  # and the page under it has the works
+        from engine.term import Term
+        t = Term(out=Tty(), inp=lambda p: "", width=80, height=30, color=0, unicode=True, animate=False, env={})
+        t.is_tty = t.ansi = True
+        self.assertTrue(t.pin_block(["A", "B"], clear=False))                # the top taken without clearing under it
+        self.assertEqual(t.out.getvalue()[:len("\x1b7\x1b[3;30r\x1b8")], "\x1b7\x1b[3;30r\x1b8")
+        self.assertNotIn("[2J", t.out.getvalue())
+
     def test_a_window_too_small_and_a_pipe_get_the_panels_as_text(self):
         t, r, outcome = self.played(["e", "3", "quit"], rows=13)
         out = t.out.getvalue()
@@ -871,15 +1005,50 @@ class KeptScreenTests(unittest.TestCase):
         def ids_of(it):
             return [x for sub in it.items for x in ([sub] + ids_of(sub))]
         got = ids(m.items)
-        for want in ("end", "build huts", "put 1 woodlot", "send ilka fen clear", "send ilka ford", "make ilka whittle",
+        for want in ("end", "build huts", "hands", "send ilka fen clear", "send ilka ford", "make ilka whittle",
                      "sing sen ward", "give spear ilka", "map", "heroes", "workings", "gear", "view", "menu"):
             self.assertIn(want, got)
         locked = {i.id: m.why_not(i) for it in m.items for i in ids_of(it)}
         self.assertEqual(locked["sing ilka ward"], "It wants a voice.")
         self.assertEqual(locked["send ilka fen clear"], "")
-        flat = " ".join(Session(folder, ["o", "2", "4", "orders", "5", "2", "2", "o", "1", "3", "quit"], seed=3).run().split())
+        flat = " ".join(Session(folder, ["o", "2", "4", "orders", "5", "3", "2", "o", "1", "3", "quit"], seed=3).run().split())
         for part in ("1. End the season", "Hands to the works", "Huts: built.", "Ilka goes to the Fen to clear: 4 seasons.",
                      "Year 1, High Sun"):
+            self.assertIn(part, flat)
+
+
+class HandsTests(unittest.TestCase):
+    def test_all_the_hands_at_once_toward_one_end(self):
+        r = hold()
+        r.state["works"].update(plot=2, gate=1)                              # four places on the plots, two at the gate
+        self.assertEqual(r.arrange("feed"), r.hands_word())
+        self.assertEqual((r.state["hands"]["plot"], r.state["hands"]["gate"], r.idle()), (4, 0, 0))
+        r.arrange("guard")
+        self.assertEqual((r.state["hands"]["plot"], r.state["hands"]["gate"], r.idle()), (2, 2, 0))
+        r.arrange("even")
+        self.assertEqual(r.idle(), 0)
+        self.assertRegex(r.hands_word(), r"^Idle: 0\. This season: Food [+-][0-9.]+\.$")
+        r.arrange("guard")
+        self.assertEqual(R.hand_brings(r, "plot"), "Food +3")                # what one more hand there would bring
+        self.assertEqual(R.hand_brings(r, "gate"), "Watch +1")               # (a full work: what its last hand does)
+        self.assertEqual(R.works_rows(r), [["Plot", "2/4", "Food +3"], ["Gate", "2/2", "Watch +1"]])
+
+    def test_the_hands_menu_moves_households_as_its_sliders_move(self):
+        r = hold()
+        r.state["works"].update(plot=2, gate=1)
+        r.state["hands"].update(plot=0, gate=0)
+        m = R.hands_menu(r)
+        ids = [i.id for i in m.items]
+        self.assertEqual(ids[:2] + ids[-3:], ["put plot", "put gate", "hands feed", "hands guard", "hands even"])
+        plot = m.items[0]
+        self.assertEqual((plot.kind, plot.low, plot.high, plot.value, plot.hint), ("slide", 0, 4, 0, "Food +3"))
+        m.set(plot, 3)
+        self.assertEqual((r.state["hands"]["plot"], m.said), (3, r.hands_word()))
+        m.set(m.items[1], 2)                                                 # no more than there are idle hands
+        self.assertEqual((m.items[1].value, r.state["hands"]["gate"], r.idle()), (1, 1, 0))
+        flat = " ".join(Session(PlayTests.game(self), ["hands", "hands feed", "hands moon", "quit"], seed=3).run().split())
+        for part in ("Work Hands A hand brings", "put 2 fields; hands feed, hands guard, hands even set them all.", "Idle: 1. This season: Wood +4.",
+                     "Say how many and where"):
             self.assertIn(part, flat)
 
 

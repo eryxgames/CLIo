@@ -3621,7 +3621,17 @@ there), `chance` (1 unless said), `say` and `do` (effects) when it comes off, `f
 `fail` when it does not, `hurt` (failing sends him home to mend so many seasons), and `"once":
 false` if it can be done again. A **mount** halves, rounded up, the roads over the `ground` it
 knows. Every two deeds - tasks done, threats stopped - raise a hero's level, to 5, and each level
-adds one to each strength he has.
+gives him the next of his `titles` (`"titles": ["Rider", "Outrider", "Road-captain"]`).
+
+**Strengths grow by use.** A task, a working or a walking threat can say what it `trains`
+(`"trains": "flux"`, or a list; a threat met in the field trains `might` unless it says): every
+third time (`"train": 3` on the realm) the hero's strength of that name grows by one, and it is
+told - one he had none of, too. `hero ilka` is a hero's own page: level and how far the next is,
+each strength (what it was at first, what use and gear have added, how near the next point), what
+he rides and carries, and the last things he did.
+
+A realm can begin with no heroes at all: none has `"start": true`, and a `rise` whose chance is
+`"1 if heroes == 0 else 0.2"` makes the first success bring the first of them.
 
 In formulas each strength's name (`might`, `flux`) is the sum over the heroes **standing at the
 hold** - so `"watch": "1 + 3 * wall + might"` counts those who stayed home - and, inside a task
@@ -3640,7 +3650,8 @@ roads, who and what is at each and what can be done there; `heroes` lists the he
 realm's. So that a name is written once, a realm's texts say names **by id**: `{name:ilka}` is
 that hero as he is called now, `{name:fen}` the site (`{Name:fen}` with a capital), and so for
 works, stocks, values, threats, mounts, the realm's own `words`, and then the game's (its `words`,
-characters, items, scenes); `{who}` in a task's or a walking threat's texts is whoever is doing it.
+characters, items, scenes); `{who}` in a task's or a walking threat's texts is whoever is doing it
+(`{Who}` where a sentence begins).
 A realm's `panels` say names the same way, in titles and texts. `--check` says when a text names an id nothing
 has. The player may name a hero (`name ilka Kara`; `"rename": false` forbids it), and a hero can
 **earn** his name: `"named_at": 2` with `"call": "the ring-child"` - he goes by that until he
@@ -3697,6 +3708,16 @@ he is. A hero can start with some (`"gear": "sidearm"`). Gear with `wear` (a for
 each season it is carried) fails for good (`break_text`). In formulas a gear's id is how many the
 hold has. `gear` lists the store.
 
+**Lairs, and sites that are taken.** A site's `"lair": {"start": 2, "grows": "0.5 + deep", "max":
+12, "grow_text": "..."}` is a number that grows each season; formulas read it as `lair_<site>`
+(a threat's `chance` and `strength`, say), the map shows it under the site (`grow_text` is said as
+it grows: at each whole point, or each `"every": 3`), and the effect
+`{"lair": {"fen": -3}}` cuts it back - a raid. A walking threat with `"holds": true` and a site
+to go `to` **stays** when it gets there: the site is held (`held_<site>` is 1), the hands of the
+work the site names (`"work"`) bring nothing, and the page says so, until heroes sent to stand
+there drive it out - a fight as on a road, each season they stand (`on_retaken`: effects).
+`"wants": "after the stores"` on a threat is said with it as it comes.
+
 **The land on the screen.** In a realm's `panels` the widget `{"map": true}` draws the land:
 each site a box where its `"at": [across, down]` puts it (parts of a hundred), with its `sign`
 (its name in capitals unless said), its `tone` (`good`, `warn`, `hot`, `cool`) and its `kind`
@@ -3735,7 +3756,9 @@ gauges, redrawn where they are after every order - and under them the text scrol
 news, the answers to orders, the prompt. Only what the panels do not show is said in words (the
 date, the season's notes, the heroes, what is on its way). In the **text** view there are no
 panels: the whole page is told in words, as a realm without panels is. The panels are as tall as
-`"lines"` says, or less if the window is short (ten rows are left for the text). Where a screen
+`"lines"` says, or less if the window is short (ten rows are left for the text). In a window too
+narrow for panels (under 60 columns: a phone held upright) a strip of two or three lines is kept
+instead - the date and the tide, then every stock and shown value - over the page in words. Where a screen
 cannot be kept - output that is not a terminal, a window too short - the panels are written once
 above the words each season, as before.
 
@@ -3744,7 +3767,15 @@ menu look: end the season, build and learn (each work with its cost, and why not
 be), hands to the works, each hero (where to send him and what to do there, his workings, gear
 to take), what to look at, the view, and the game's own menu. `build` and `find` alone open
 their part of it, and an event's choices are a menu too. What is chosen is done as if it had been
-typed; where keys cannot be read the menus are numbered lines.
+typed; where keys cannot be read the menus are numbered lines. Where the screen is kept, these
+menus are drawn **over** it - the panels stay behind them, dimmed - and what was under the
+panels is there again after.
+
+**Hands.** `hands` is the works as one screen: a slider for each work (left and right move a
+household), what one more hand there would bring beside it, and under them the season's gains
+as they stand, changing as the sliders move. `hands feed`, `hands guard` and `hands even` set
+them all at once: toward what the people eat, toward what threats are met with, or a hand at a
+time wherever it is worth most. A site with `"work": "quarry"` shows that work's hands on the map.
 
 **Playing it.** Orders are typed: `end` (`e`), `build` and `find` (alone: the list, with what
 each costs and why not now; then a name or its number), `put 3 fields` (or `fields 3`, `fields

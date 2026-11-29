@@ -578,11 +578,12 @@ class Term:
         self.flush()
         return True
 
-    def pin_block(self, lines, under=6):
+    def pin_block(self, lines, under=6, clear=True):
         """Keeps a block of lines at the top of the screen - a map, a board of gauges - while the text scrolls
         under it; written again, it is redrawn where it is. The first time the screen is cleared and the
         text begins under the block. False where it cannot be done (no terminal, no escape sequences, fewer
-        than ``under`` rows left for the text), and the caller writes the lines as text."""
+        than ``under`` rows left for the text), and the caller writes the lines as text. ``clear=False``
+        takes the top again without clearing what is under it (after something else had the screen)."""
         lines = list(lines)
         if not (self.is_tty and self.ansi) or not lines:
             return False
@@ -594,7 +595,10 @@ class Term:
             return False
         out = ""
         if self.pinned != rows or self.pin_n != n:      # the first time, and when the window or the block changed
-            out += ESC + "[2J" + ESC + "[%d;%dr" % (n + 1, rows) + ESC + "[%d;1H" % (n + 1)
+            if clear:
+                out += ESC + "[2J" + ESC + "[%d;%dr" % (n + 1, rows) + ESC + "[%d;1H" % (n + 1)
+            else:
+                out += ESC + "7" + ESC + "[%d;%dr" % (n + 1, rows) + ESC + "8"
         out += ESC + "7"
         for i, line in enumerate(lines):
             out += ESC + "[%d;1H" % (i + 1) + ESC + "[2K" + truncate(line, cols) + ESC + "[0m"

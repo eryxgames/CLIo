@@ -8,6 +8,7 @@ def render(text, cols, rows):
     top, bot = 0, rows - 1
     x = y = 0
     saved = (0, 0)
+    kept = None
     i = 0
     while i < len(text):
         m = SEQ.match(text, i)
@@ -32,6 +33,13 @@ def render(text, cols, rows):
             elif cmd == "r":
                 top, bot = ((nums[0] or 1) - 1, (nums[1] or rows) - 1) if len(nums) == 2 else (0, rows - 1)
                 x, y = 0, 0
+            elif cmd == "h" and args == "?1049":        # the other screen: this one waits as it is
+                kept = ([row[:] for row in grid], x, y)
+                grid = [[" "] * cols for _ in range(rows)]
+            elif cmd == "l" and args == "?1049":
+                if kept:
+                    grid, x, y = kept
+                    kept = None
             elif cmd == "A":
                 y = max(0, y - (nums[0] if nums and nums[0] else 1))
             elif cmd == "G":

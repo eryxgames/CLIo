@@ -3547,6 +3547,7 @@ go), `length`; `season` and `tide` (numbers from 0) and each season's and tide l
 | `sites`, `heroes`, `mounts` | A land and those who cross it: below. |
 | `workings`, `gear` | What a hero does by his art at home, and things made and carried: below. |
 | `like` | Another realm's id: this realm is that one with its own keys laid over. Below. |
+| `view` | `"screen"` (the panels kept at the top of the screen: what a realm with panels has unless said) or `"text"` (words alone). The player changes it with `view`. |
 | `endings` | The ways it can end well: below. |
 | `words` | Names of the realm's own, by id (`{"folk": "the Marsh folk"}`), for its texts to say: below. |
 | `rename` | `false`: the player may not name heroes. |
@@ -3726,6 +3727,24 @@ game, a harder one, another people starting in the same land: each is a few line
 Its `text` is the realm's last word, its `score` (a formula) is added to the realm's, `won_text`
 is the story text the game ends on (`on_won`: effects instead), and the flag `<realm>_<id>` is
 set and the variable `ending` holds its name. The steward's report counts the endings it reached.
+
+**The screen and the words.** A realm with `panels` is played in one of two views, and the player
+goes from one to the other with `view` (`view screen`, `view text`); the choice is kept in the save.
+In the **screen** view the panels stay at the top of the screen - the map, the stores, the
+gauges, redrawn where they are after every order - and under them the text scrolls: the season's
+news, the answers to orders, the prompt. Only what the panels do not show is said in words (the
+date, the season's notes, the heroes, what is on its way). In the **text** view there are no
+panels: the whole page is told in words, as a realm without panels is. The panels are as tall as
+`"lines"` says, or less if the window is short (ten rows are left for the text). Where a screen
+cannot be kept - output that is not a terminal, a window too short - the panels are written once
+above the words each season, as before.
+
+**Orders from a menu.** `orders` (`o`) opens everything that can be done as one menu in the game's
+menu look: end the season, build and learn (each work with its cost, and why not when it cannot
+be), hands to the works, each hero (where to send him and what to do there, his workings, gear
+to take), what to look at, the view, and the game's own menu. `build` and `find` alone open
+their part of it, and an event's choices are a menu too. What is chosen is done as if it had been
+typed; where keys cannot be read the menus are numbered lines.
 
 **Playing it.** Orders are typed: `end` (`e`), `build` and `find` (alone: the list, with what
 each costs and why not now; then a name or its number), `put 3 fields` (or `fields 3`, `fields

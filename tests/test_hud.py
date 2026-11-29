@@ -57,6 +57,36 @@ class Pinned(unittest.TestCase):
         t.pin("x" * 200)
         self.assertNotIn("x" * 81, t.out.getvalue())
 
+    def test_a_block_of_lines_is_kept_at_the_top(self):
+        t = screen()
+        self.assertTrue(t.pin_block(["MAP", "x" * 200, "STORES"]))
+        out = t.out.getvalue()
+        self.assertTrue(out.startswith(ESC + "[2J" + ESC + "[4;30r" + ESC + "[4;1H" + ESC + "7"))    # the text begins under it
+        self.assertIn(ESC + "[1;1H" + ESC + "[2KMAP", out)
+        self.assertIn(ESC + "[3;1H" + ESC + "[2KSTORES", out)
+        self.assertNotIn("x" * 81, out)                         # cut to the screen's width
+        self.assertTrue(out.endswith(ESC + "8"))
+        self.assertEqual((t.pinned, t.pin_n), (30, 3))
+        t.out.truncate(0), t.out.seek(0)
+        self.assertTrue(t.pin_block(["MAP", "", "STORES 2"]))   # again: only the lines are written
+        out = t.out.getvalue()
+        self.assertNotIn("[2J", out)
+        self.assertNotIn("r", strip_ansi(out).replace("STORES", ""))
+        self.assertIn("STORES 2", out)
+        t.out.truncate(0), t.out.seek(0)
+        self.assertTrue(t.pin("HEALTH 60"))                     # a status line is not shown over a block
+        self.assertEqual((t.out.getvalue(), t.pin_n), ("", 3))
+        self.assertTrue(t.pin_block(["MAP", "STORES"]))         # another height: the screen is taken again
+        self.assertIn(ESC + "[2J" + ESC + "[3;30r", t.out.getvalue())
+        t.unpin()
+        self.assertEqual((t.pinned, t.pin_n), (0, 1))
+        self.assertFalse(screen(rows=10).pin_block(["A"] * 6))  # six rows at the least are left for the text
+        self.assertTrue(screen(rows=12).pin_block(["A"] * 6))
+        self.assertFalse(t.pin_block([]))
+        plain = Term(out=io.StringIO(), inp=lambda prompt: "", width=80, height=30, color=0, unicode=True, animate=False, env={})
+        self.assertFalse(plain.pin_block(["A"]))
+        self.assertEqual(plain.out.getvalue(), "")
+
     def test_what_takes_the_screen_lets_it_go(self):
         for taker in (lambda t: t.clear_screen(), lambda t: t.write(ESC + "[H"), lambda t: t.write(ESC + "[?1049h"),
                       lambda t: t.unpin()):

@@ -45,6 +45,14 @@ Notable changes to CLIo. Versions follow [semantic versioning](https://semver.or
   merged object by object; `null` takes a key away.
 - **Endings**: a realm's `endings` - the first whose `if` holds gives the last word, a `score`,
   the story text the game ends on, a flag and the variable `ending`.
+- **A realm's screen stays**: in the `screen` view a realm's panels are kept at the top of the
+  screen (`Term.pin_block`: a block of lines over a scrolling text) and redrawn in place after
+  every order, and only what they do not show is said in words under them; `view` goes to the
+  `text` view (words alone) and back, and `"view"` is where a realm starts. Where no screen can
+  be kept the panels are written above the words as before.
+- **Orders from a menu**: `orders` (`o`) is everything a realm can be told, as one menu in the
+  game's menu look - seasons, works, hands, heroes and where to send them, workings, gear, the
+  view; `build` and `find` alone, and an event's choices, are menus too.
 - A realm's panels say names by id, can be wider than the text (`"width"`), and a text widget
   can be in line letters (`"letters": true`); `tide_next` and `tide_after` are the tide ahead.
 

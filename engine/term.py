@@ -466,6 +466,7 @@ class Term:
         elif env.get("TERM", "") == "dumb":
             self.ansi = False
         self.pinned = 0                     # the rows the screen had when a line was pinned to its top (0: none is)
+        self.pin_n = 1                      # how many lines are kept there (a block: more than one)
         self.roles = {}                     # theme role -> colour spec
         self.speed = 1.0                    # 0 = instant, 2 = slow
         self._cache = {}
@@ -558,6 +559,8 @@ class Term:
         sequences, a screen under ten rows - and the caller prints the line as it always did."""
         if not (self.is_tty and self.ansi):
             return False
+        if self.pinned and self.pin_n > 1:              # a block holds the top (pin_block): the line is not shown
+            return True
         cols, rows = self.size()
         if rows < 10:
             self.unpin()
@@ -575,10 +578,39 @@ class Term:
         self.flush()
         return True
 
+    def pin_block(self, lines, under=6):
+        """Keeps a block of lines at the top of the screen - a map, a board of gauges - while the text scrolls
+        under it; written again, it is redrawn where it is. The first time the screen is cleared and the
+        text begins under the block. False where it cannot be done (no terminal, no escape sequences, fewer
+        than ``under`` rows left for the text), and the caller writes the lines as text."""
+        lines = list(lines)
+        if not (self.is_tty and self.ansi) or not lines:
+            return False
+        cols, rows = self.size()
+        n = len(lines)
+        if rows < n + under:
+            if self.pinned and self.pin_n > 1:
+                self.unpin()
+            return False
+        out = ""
+        if self.pinned != rows or self.pin_n != n:      # the first time, and when the window or the block changed
+            out += ESC + "[2J" + ESC + "[%d;%dr" % (n + 1, rows) + ESC + "[%d;1H" % (n + 1)
+        out += ESC + "7"
+        for i, line in enumerate(lines):
+            out += ESC + "[%d;1H" % (i + 1) + ESC + "[2K" + truncate(line, cols) + ESC + "[0m"
+        out += ESC + "8"
+        was = self.at_line_start if self.pinned == rows and self.pin_n == n else True
+        self.pinned = 0                                 # (written as it is: this is what takes the screen)
+        self.write(out)
+        self.pinned, self.pin_n, self.at_line_start = rows, n, was
+        self.flush()
+        return True
+
     def unpin(self):
         """Gives the top line back: the whole screen scrolls again."""
         if self.pinned:
             self.pinned = 0
+            self.pin_n = 1
             try:
                 self.out.write(ESC + "7" + ESC + "[r" + ESC + "8")
                 self.out.flush()

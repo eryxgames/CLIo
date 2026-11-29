@@ -54,9 +54,11 @@ TONES = {"good": (110, 240, 130), "warn": (255, 176, 40), "hot": (255, 84, 64), 
 HERO_HELP = (" {key}send{/} hero place [task] " "{key}recall{/} hero " "{key}name{/} hero new name "
              "{key}heroes{/} " "{key}map{/}")
 TOP = 5                                              # a hero's highest level
-HELP = ("{key}end{/} the season {hint}(e){/} " "{key}build{/} [work] " "{key}find{/} [finding] "
+HELP = ("{key}orders{/} {hint}(o: everything in a menu){/} " "{key}end{/} the season {hint}(e){/} "
+        "{key}build{/} [work] " "{key}find{/} [finding] "
         "{key}put{/} N work {hint}(hands to a work){/} " "{key}works{/} " "{key}sky{/} " "{key}news{/} "
-        "{key}steward{/} [N] {hint}(the steward plays N seasons){/} " "{key}save{/} " "{key}load{/} "
+        "{key}steward{/} [N] {hint}(the steward plays N seasons){/} " "{key}view{/} [screen|text] "
+        "{key}save{/} " "{key}load{/} "
         "{key}menu{/} " "{key}quit{/}")
 
 
@@ -1548,11 +1550,19 @@ def delta(x):
     return " {%s}(%s%s){/}" % ("success" if x > 0 else "warning", "+" if x > 0 else "-", number(abs(x)))
 
 
-def status_lines(realm):
-    """The season's page as ``[(kind, content)]``: rule, text (markup, role), table (rows)."""
+def status_lines(realm, brief=False):
+    """The season's page as ``[(kind, content)]``: rule, text (markup, role), table (rows). ``brief``: what
+    a screen of panels does not show already - the date, the season's notes, the heroes, what is coming."""
     s, e = realm.state, realm.env()
     out = [("rule", "%s  %s" % (realm.spec["name"], realm.date()) if realm.spec.get("name") else realm.date(),
             realm.date())]
+    if brief:
+        sky = realm.forecast()
+        for note in ((realm.calendar.get("notes") or {}).get(realm.season()),
+                     (realm.tides.get("notes") or {}).get(sky[0]) if sky else None):
+            if note:
+                out.append(("text", str(note), "hint"))
+        return out + moving_lines(realm, e)
     sky = realm.forecast()
     if sky:
         text = "%s: {key}%s{/}" % (realm.tides.get("name", "Tide"), sky[0])
@@ -1599,6 +1609,13 @@ def status_lines(realm):
     known = [realm.label(k) for k, w in realm.works.items() if w.get("finding") and s["works"].get(k, 0)]
     if known:
         out.append(("text", "Known: %s." % ", ".join(known), "hint"))
+    return out + moving_lines(realm, e)
+
+
+def moving_lines(realm, e):
+    """The heroes, and what is on its way: the part of the page a screen of panels leaves to words."""
+    s = realm.state
+    out = []
     for line in hero_lines(realm):
         out.append(("text", line, "default"))
     for c in s["coming"]:
@@ -1707,7 +1724,7 @@ def named_layout(realm, layout):
     return walk(layout)
 
 
-def panel_lines(realm, ui, models=None, planets=None):
+def panel_lines(realm, ui, models=None, planets=None, height=None):
     """The realm's own screen (its ``"panels"``: engine/panels.py) as lines to write, its widgets showing
     the realm's values by name (stocks, works, hands...) - or [] if it has none, or the screen is too
     narrow for it. ``"lines"`` in the layout is how many rows it takes (14)."""
@@ -1727,7 +1744,12 @@ def panel_lines(realm, ui, models=None, planets=None):
     wide = ui.width - 1                                  # the text's width - or, if the layout says, the screen's
     if layout.get("width"):
         wide = max(wide, min(ui.term.cols - 1, whole(layout["width"], wide)))
-    rows = view.rows(min(wide, 160), max(5, min(40, int(layout.get("lines", 14) or 14))), realm.env(),
+    if realm.__dict__.get("_plotted") == (id(view), realm.state["turn"]):
+        for kept in view.history.values():               # drawn again in the same season: what is plotted
+            if kept:                                     # has one value a season, the latest
+                kept.pop()
+    realm.__dict__["_plotted"] = (id(view), realm.state["turn"])
+    rows = view.rows(min(wide, 160), max(5, min(40, int(height or layout.get("lines", 14) or 14))), realm.env(),
                      float(realm.state.get("season", 0)), unicode=ui.term.unicode,
                      parts={"map": lambda w, h: march_rows(realm, w, h, ui.term.unicode, ink)} if realm.sites else None)
     paint = Painter(ui.term.color_depth, getattr(ui.term, "subst", None) if ui.term.unicode else None)
@@ -1878,6 +1900,87 @@ def march_rows(realm, w, h, unicode=True, ink=(255, 176, 40)):
     return rows
 
 
+def work_items(realm, kind):
+    """What can be built (or found) as the items of a menu: each one's id is the order that does it."""
+    out = []
+    for wid, why in realm.open_works(kind, orders=True):
+        cost = ", ".join("%s %s" % (number(n), realm.label(k).lower()) for k, n in realm.cost(wid).items()) or "free"
+        out.append({"id": "%s %s" % (kind, wid), "label": realm.label(wid), "note": cost,
+                    "hint": realm.fill(realm.works[wid].get("text") or ""), "locked": why or None})
+    return out or [{"id": "back", "label": "Nothing to %s now" % kind}]
+
+
+def strip_marks(text):
+    """A marked-up line without its marks, for a menu's plain label."""
+    return re.sub(r"\{[^{}]*\}", "", str(text))
+
+
+def orders_menu(realm, arts=(), game_menu=True):
+    """Everything that can be ordered, as one menu of menus. Each thing to do has as its id the order as
+    it would be typed (``send ilka fen clear``), and the prompt does it as if it were."""
+    s, e = realm.state, realm.env()
+    items = [{"id": "end", "label": "End the season", "hint": realm.date()}]
+    for kind, label in (("build", "Build"), ("find", "Learn")):
+        if any((w.get("finding") and kind == "find") or (not w.get("finding") and kind == "build") for w in realm.works.values()):
+            items.append({"label": label, "items": work_items(realm, kind)})
+    hands = []
+    for wid, w in realm.works.items():
+        if w.get("hands") and s["works"].get(wid, 0):
+            have, most = s["hands"].get(wid, 0), realm.slots(wid)
+            for n in sorted({0, max(0, have - 1), min(most, have + 1), most} - {have}):
+                if n <= have or realm.idle() >= n - have:
+                    hands.append({"id": "put %d %s" % (n, wid), "label": "%s: %d of %d  ->  %d" % (realm.label(wid), have, most, n)})
+    if hands:
+        items.append({"label": "Hands to the works", "hint": "Idle: %d" % realm.idle(), "items": hands})
+    for hid, h in s.get("heroes", {}).items():
+        mine = []
+        seen = [sid for sid in realm.sites if e.get("seen_" + sid)]
+        for sid in seen:
+            trip = realm.trip(hid, sid)
+            if trip is None:
+                continue
+            far = "here" if not trip else "%d season%s" % (trip, "" if trip == 1 else "s")
+            there = [{"id": "send %s %s" % (hid, sid), "label": "Stand at %s" % realm.label(sid), "hint": far}] \
+                if sid != h["at"] or h["path"] else []
+            for tid, task in realm.tasks(sid).items():
+                why = realm.task_why_not(hid, sid, tid)
+                if why == "That is done.":
+                    continue
+                there.append({"id": "send %s %s %s" % (hid, sid, tid), "label": str(task.get("name") or tid),
+                              "hint": realm.fill(task.get("text") or ""), "locked": why or None})
+            if there:
+                mine.append({"label": "%s (%s)" % (realm.label(sid), far), "items": there})
+        for wid, w in realm.workings.items():
+            why = realm.working_why_not(hid, wid)
+            mine.append({"id": "%s %s %s" % (str(w.get("verb") or "use"), hid, wid), "label": realm.label(wid),
+                         "hint": realm.fill(w.get("text") or ""), "note": str(w.get("kind") or ""), "locked": why or None})
+        for gid, n in s.get("store", {}).items():
+            if n > 0:
+                mine.append({"id": "give %s %s" % (gid, hid), "label": "Take the %s" % realm.label(gid).lower(),
+                             "hint": realm.fill(realm.gear[gid].get("text") or "")})
+        if mine:
+            items.append({"label": realm.Hero(hid), "hint": strip_marks(hero_lines(realm)[list(s["heroes"]).index(hid)]),
+                          "items": mine})
+    look = [{"id": "look", "label": "How it stands"}, {"id": "works", "label": "The works"}, {"id": "sky", "label": "The sky"},
+            {"id": "news", "label": "The news again"}]
+    if realm.sites:
+        look.append({"id": "map", "label": "The land"})
+    if realm.heroes:
+        look.append({"id": "heroes", "label": "The heroes"})
+    if realm.workings:
+        look.append({"id": "workings", "label": "Workings"})
+    if realm.gear:
+        look.append({"id": "gear", "label": "The store"})
+    items.append({"label": "Look", "items": look})
+    if isinstance(realm.spec.get("panels"), dict):
+        items.append({"id": "view", "label": "View: %s" % ("words" if view_of(realm) == "screen" else "the screen"),
+                      "hint": "The screen keeps the map and the stores at the top; words tell it all as text."})
+    if game_menu:
+        items.append({"id": "menu", "label": "Save, load, options, leave"})
+    from . import menu as menus
+    return menus.Menu(title=str(realm.spec.get("name") or "Orders"), items=items, hint=realm.date())
+
+
 def tell(ui, lines, fill=str):
     for line in lines:
         if line[0] == "rule":
@@ -1891,15 +1994,68 @@ def tell(ui, lines, fill=str):
                 ui.line(l)
 
 
+VIEWS = ("screen", "text")
+
+
+def view_of(realm):
+    """How the realm is shown: ``screen`` (its panels kept at the top of the screen, the words under them)
+    or ``text`` (words alone). The player's choice, else the realm's ``view``, else screen if it has panels."""
+    got = realm.state.get("view") or realm.spec.get("view")
+    if got not in VIEWS:
+        got = "screen" if isinstance(realm.spec.get("panels"), dict) else "text"
+    return got
+
+
+def keep_screen(ui, realm):
+    """Draws the realm's panels at the top of the screen and keeps them there (``Term.pin_block``), as
+    tall as the layout says or the window allows. True if they are kept; False (and nothing is written)
+    where that cannot be done, or the view is words."""
+    layout = realm.spec.get("panels")
+    if view_of(realm) != "screen" or not isinstance(layout, dict):
+        return False
+    term = ui.term
+    if not (term.is_tty and term.ansi):
+        return False
+    want = max(5, min(40, int(layout.get("lines", 14) or 14)))
+    tall = min(want, term.rows - 10)                     # ten rows at the least for the words and the prompt
+    if tall < min(want, 12):
+        if term.pinned and term.pin_n > 1:
+            term.unpin()
+        return False
+    lines = panel_lines(realm, ui, getattr(realm, "models", None), getattr(realm, "planets", None), height=tall)
+    return bool(lines) and term.pin_block(lines)
+
+
 def show(ui, realm):
-    """How the realm stands: its own screen of panels where it has one, then the words."""
-    for line in panel_lines(realm, ui, getattr(realm, "models", None), getattr(realm, "planets", None)):
-        ui.term.line(line)
-    tell(ui, status_lines(realm), realm.fill)
+    """How the realm stands. In the ``screen`` view its panels are kept at the top of the screen and only
+    what they do not show is said under them (where no screen can be kept, the panels are written once
+    above the words); in the ``text`` view, the whole page in words."""
+    if view_of(realm) == "text":
+        if ui.term.pinned and ui.term.pin_n > 1:
+            ui.term.unpin()
+        tell(ui, status_lines(realm), realm.fill)
+        return
+    if not keep_screen(ui, realm):
+        lines = panel_lines(realm, ui, getattr(realm, "models", None), getattr(realm, "planets", None))
+        for line in lines:
+            ui.term.line(line)
+        if not lines:                                    # too narrow for panels: the page in words
+            tell(ui, status_lines(realm), realm.fill)
+            return
+    tell(ui, status_lines(realm, brief=True), realm.fill)
 
 
 def play(realm, ui, read, save=None, audio=None, after=None, menu=None):
-    """A realm at a prompt: orders typed, a season at a time. Returns won, lost, quit or load."""
+    """A realm at a prompt: orders typed or chosen from the menu, a season at a time. Returns won, lost,
+    quit or load. In the ``screen`` view its panels are kept at the top of the screen meanwhile."""
+    try:
+        return play_on(realm, ui, read, save, audio, after, menu)
+    finally:
+        if ui.term.pinned and ui.term.pin_n > 1:         # the screen is the game's again
+            ui.term.unpin()
+
+
+def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None):
     s = realm.state
 
     def say(text, role="default", indent=" "):
@@ -1913,9 +2069,23 @@ def play(realm, ui, read, save=None, audio=None, after=None, menu=None):
             except Exception:
                 pass
 
+    def keys():
+        from . import menu as menus
+        return menus.able(ui)
+
+    def whole_screen():
+        """A long menu wants the whole screen: the kept panels give it up, and are drawn again after."""
+        if ui.term.pinned and ui.term.pin_n > 1:
+            ui.term.clear_screen()
+
     def choose(r, event, options, news):
         report(news)
         del news[:]
+        if keys():                                       # the game's own look of menu, answered with keys
+            from . import menu as menus
+            keep_screen(ui, realm)
+            got = menus.choose(ui, [realm.fill(opt.get("text", "...")) for opt in options], cancel=False)
+            return got if got is not None else 0
         for i, opt in enumerate(options):
             say("{key}%d{/} %s" % (i + 1, opt.get("text", "...")), "menu")
         while True:
@@ -1992,8 +2162,10 @@ def play(realm, ui, read, save=None, audio=None, after=None, menu=None):
             say(str(t), "story")
         say(helps, "hint")
     show(ui, realm)
+    queued = None                                        # an order chosen in the menu: done as if it were typed
     while not s["result"]:
-        line = read(None)
+        keep_screen(ui, realm)                           # (what the last order changed shows at once)
+        line, queued = (queued, None) if queued is not None else (read(None), None)
         if line is None:
             return "quit"
         words = line.strip().split()
@@ -2003,6 +2175,24 @@ def play(realm, ui, read, save=None, audio=None, after=None, menu=None):
         verb, rest = words[0].lower(), words[1:]
         if verb in ("quit", "q", "exit"):
             return "quit"
+        if verb in ("orders", "o", "order"):
+            from . import menu as menus
+            whole_screen()
+            got = menus.show(ui, orders_menu(realm, arts, bool(menu)))
+            queued = got.id if got is not None and got.id and got.id != "back" else None
+            continue
+        if verb in ("view", "screen", "text"):
+            want = verb if verb in VIEWS else (rest[0].lower() if rest else "")
+            if want not in VIEWS:
+                want = "text" if view_of(realm) == "screen" else "screen"
+            s["view"] = want
+            if want == "screen" and not isinstance(realm.spec.get("panels"), dict):
+                say("This realm has no screen of its own: it is told in words.", "hint")
+            elif want == "screen" and not keep_screen(ui, realm):
+                say("The screen cannot be kept at the top here (the window is too small, or this is not a "
+                    "terminal): it is drawn above the words instead.", "hint")
+            show(ui, realm)
+            continue
         if verb in ("help", "h", "?"):
             say(helps, "hint")
         elif verb in ("end", "e", "next", "n", "pass"):
@@ -2011,6 +2201,12 @@ def play(realm, ui, read, save=None, audio=None, after=None, menu=None):
                 show(ui, realm)
         elif verb in ("build", "b", "find", "f", "learn"):
             kind = "build" if verb in ("build", "b") else "find"
+            if not rest and keys():                      # what can be built, as a menu
+                from . import menu as menus
+                whole_screen()
+                got = menus.show(ui, menus.Menu(title=kind.capitalize(), items=work_items(realm, kind)))
+                queued = got.id if got is not None and got.id != "back" else None
+                continue
             if not rest:
                 listed(kind)
                 continue

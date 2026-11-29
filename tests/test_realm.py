@@ -775,6 +775,114 @@ class LandTests(unittest.TestCase):
             self.assertIn(part, text)
 
 
+class Tty(io.StringIO):
+    def isatty(self):
+        return True
+
+
+class KeptScreenTests(unittest.TestCase):
+    """A realm's panels kept at the top of the screen, its words under them; the view of words; the menu."""
+
+    def played(self, answers, rows=30, cols=80, change=None, seed=3):
+        """A realm of the starter played on a terminal that takes escape sequences: what it wrote, the realm."""
+        from engine.term import Term
+        from engine.theme import load_theme
+        from engine.ui import UI
+        folder = PlayTests.game(self, {"realms.json": change} if change else {})
+        data = GameData(folder)
+        answers = iter(answers)
+        box = {}
+
+        def feed(prompt):
+            box["t"].write(prompt or "> ")
+            got = next(answers, None)
+            if got is not None:
+                box["t"].write(got + "\n")
+            return got
+        t = box["t"] = Term(out=Tty(), inp=feed, width=cols, height=rows, color=0, unicode=True, animate=False, env={})
+        t.is_tty = t.ansi = True
+        ui = UI(t, load_theme(data.theme, data.dir))
+        ui.menus = "lines"                                   # (menus answered by typed numbers: there are no keys here)
+        r = R.make(data, "ford", seed)
+        outcome = R.play(r, ui, feed)
+        return t, r, outcome
+
+    def test_the_panels_stay_at_the_top_and_the_words_go_under(self):
+        from screen_emu import render
+        t, r, outcome = self.played(["put 0 woodlot", "e", "3", "look", "quit"])
+        self.assertEqual(outcome, "quit")
+        out = t.out.getvalue()
+        self.assertEqual(out.count("\x1b[2J"), 1)                         # the screen is taken once
+        self.assertIn("\x1b[10;30r", out)                                 # nine rows of panels, the words under
+        self.assertTrue(out.endswith("\x1b7\x1b[r\x1b8"))                 # and given back at the end
+        self.assertEqual((t.pinned, t.pin_n), (0, 1))
+        seen = render(out, 80, 30)
+        self.assertIn("STORES", seen[0])
+        self.assertTrue(any("WOOD" in line for line in seen[:9]))
+        self.assertEqual(sum(len(h) for h in r.__dict__["_view"][0].history.values()), 4)   # two plotted, two seasons
+        under = "\n".join(seen[9:])
+        self.assertIn("The Ford  Year 1, High Sun", under)
+        self.assertNotIn("STORES", under)                                 # the panels are not said again in the text
+        self.assertNotIn("Food 1", under)                                 # nor what they show
+        first = render(out[:out.index("> e")], 80, 30)                    # an order shows on the screen at once
+        self.assertTrue(any("IDLE HANDS" in line and "3 │" in line for line in first[:9]), first[:9])
+
+    def test_the_view_of_words_and_back(self):
+        from screen_emu import render
+        t, r, outcome = self.played(["view text", "look", "view", "view moon", "quit"])
+        out = t.out.getvalue()
+        self.assertEqual(r.state["view"], "text")                         # the last one asked for: moon is no view
+        a = out.index("> view text")
+        b = out.index("> view\n")
+        words = out[a:b]
+        self.assertIn("\x1b7\x1b[r\x1b8", words)                          # the top is let go
+        self.assertIn("Food", words)                                      # and the whole page is told
+        self.assertNotIn("STORES", words)
+        again = out[b:out.index("> view moon")]
+        self.assertIn("\x1b[2J", again)
+        self.assertIn("STORES", again)
+        self.assertEqual(R.view_of(Realm(dict(HOLD, view="text", panels={}), "hold")), "text")
+        self.assertEqual(R.view_of(Realm(dict(HOLD, panels={}), "hold")), "screen")
+        self.assertEqual(R.view_of(hold()), "text")
+
+    def test_a_window_too_small_and_a_pipe_get_the_panels_as_text(self):
+        t, r, outcome = self.played(["e", "3", "quit"], rows=13)
+        out = t.out.getvalue()
+        self.assertNotIn("\x1b[2J", out)
+        self.assertEqual(out.count("STORES"), 2)                           # written above the words, each season
+        self.assertNotIn("Food 1", out)
+        piped = Session(PlayTests.game(self), ["e", "3", "view screen", "quit"], seed=3).run()
+        self.assertNotIn("\x1b[2J", piped)
+        self.assertIn("The screen cannot be kept at the top here", " ".join(piped.split()))
+
+    def test_everything_can_be_ordered_from_the_menu(self):
+        def change(blob):
+            blob["ford"].update(copy.deepcopy(LAND))
+            blob["ford"].update(copy.deepcopy(LandTests.ARTS))
+            del blob["ford"]["sites"]["cave"]
+        folder = PlayTests.game(self, {"realms.json": change})
+        r = R.make(GameData(folder), "ford", 3)
+        r.do({"gear": {"spear": 1}}, [])
+        m = R.orders_menu(r, ("make", "sing"))
+
+        def ids(items):
+            return [i.id for it in items for i in ([it] + ids_of(it))]
+
+        def ids_of(it):
+            return [x for sub in it.items for x in ([sub] + ids_of(sub))]
+        got = ids(m.items)
+        for want in ("end", "build huts", "put 1 woodlot", "send ilka fen clear", "send ilka ford", "make ilka whittle",
+                     "sing sen ward", "give spear ilka", "map", "heroes", "workings", "gear", "view", "menu"):
+            self.assertIn(want, got)
+        locked = {i.id: m.why_not(i) for it in m.items for i in ids_of(it)}
+        self.assertEqual(locked["sing ilka ward"], "It wants a voice.")
+        self.assertEqual(locked["send ilka fen clear"], "")
+        flat = " ".join(Session(folder, ["o", "2", "4", "orders", "5", "2", "2", "o", "1", "3", "quit"], seed=3).run().split())
+        for part in ("1. End the season", "Hands to the works", "Huts: built.", "Ilka goes to the Fen to clear: 4 seasons.",
+                     "Year 1, High Sun"):
+            self.assertIn(part, flat)
+
+
 class LikeAndEndingsTests(unittest.TestCase):
     def test_a_realm_like_another_has_all_of_it_changed(self):
         realms = {"hold": HOLD,
@@ -935,7 +1043,7 @@ class PlayTests(unittest.TestCase):
                     ["build 4", "build quarry", "put 1 woodlot", "woodlot +1", "put 9 mill", "fly", "e", "3"], seed=3)
         text = s.run()
         for part in ("Huts: built.", "This season's order to build is given already.", "Woodlot: 1 of 2. Idle: 2.",
-                     "Woodlot: 2 of 2. Idle: 1.", "Say how many and where", "Orders: end the season",
+                     "Woodlot: 2 of 2. Idle: 1.", "Say how many and where", "Orders: orders (o: everything in a menu) end the season",
                      "Traders water their mules", "Year 1, High Sun"):
             self.assertIn(part, text)
         self.assertEqual(s.game.over, "quit")                     # the script ran out: the game is left

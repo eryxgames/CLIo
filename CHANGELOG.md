@@ -71,6 +71,10 @@ Notable changes to CLIo. Versions follow [semantic versioning](https://semver.or
   threat shows its move, a stand is taken against it, each stand once - and each round won or
   lost shifts what the defenders bring by a tenth. A realm's `art` is one more stand; threats
   have `moves` and a `habit`; `fights` turns it off and on.
+- In a realm's orders menu each hero shows how he stands this season, in colour - idle, on the
+  road, at work, done, mending - and in his own menu the place he stands at says HERE and the
+  one he is bound for BOUND THERE; on the map a hero with nothing ordered is white. A menu
+  item's `note` is painted in its `tone` where it has one.
 - A realm's panels say names by id, can be wider than the text (`"width"`), and a text widget
   can be in line letters (`"letters": true`); `tide_next` and `tide_after` are the tide ahead.
 
@@ -84,6 +88,12 @@ Notable changes to CLIo. Versions follow [semantic versioning](https://semver.or
   bar on the top line of the screen while the text scrolls under it, instead of printing it
   before every prompt. A player chooses with `--hud top`, `--hud line` or `--hud off`. Erebus
   and The Hollow have it; where a line cannot be kept the bar is printed as before.
+
+### Fixed
+
+- A realm's map could not be drawn at the moment a walking threat reached the site it was bound
+  for with heroes standing there (a fight played out draws it then): `IndexError` in
+  `march_rows`. The threat is drawn at the site.
 
 ## 3.7.0 - 2026-11-27
 

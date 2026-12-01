@@ -714,11 +714,13 @@ def draw_value(b, x, y, item, n, sel, lit, g, menu, wide):
         text = "[ press a key ]" if menu.editing is item else "[ %s ]" % (v or "-")
         b.put(x + wide - len(text), y, text, "valsel" if menu.editing is item else val, lit)
     elif k == "go":
-        if item.note:
-            b.put(x + wide - cells_wide(item.note) - 2, y, item.note, "sel" if sel and not dim else "dim", lit)
+        if item.note:                                    # (a note with a tone keeps its colour: how the thing stands)
+            b.put(x + wide - cells_wide(item.note) - 2, y, item.note,
+                  TONES.get(item.tone) if item.tone and not dim else "sel" if sel and not dim else "dim", lit)
         b.put(x + wide - 1, y, g["go"], arrow, lit)
     elif item.note:
-        b.put(x + wide - cells_wide(item.note), y, item.note, "val" if sel and not dim else "dim", lit)
+        b.put(x + wide - cells_wide(item.note), y, item.note,
+              TONES.get(item.tone) if item.tone and not dim else "val" if sel and not dim else "dim", lit)
 
 
 class Border:

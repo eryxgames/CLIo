@@ -3791,7 +3791,10 @@ menu look: end the season, build and learn (each work with its cost, and why not
 be), hands to the works, each hero (where to send him and what to do there, his workings, gear
 to take), what to look at, the view, and the game's own menu. `build` and `find` alone open
 their part of it, and an event's choices are a menu too. What is chosen is done as if it had been
-typed; where keys cannot be read the menus are numbered lines. Where the screen is kept, these
+typed; where keys cannot be read the menus are numbered lines. Each hero's row says how he
+stands this season, in colour: IDLE (nothing ordered yet), ON THE ROAD, AT WORK, DONE (a working
+done), MENDING; in his own menu the place he stands at says HERE, and the one he is bound for
+BOUND THERE. On the map a hero with nothing ordered is white, the others are not. Where the screen is kept, these
 menus are drawn **over** it - the panels stay behind them, dimmed - and what was under the
 panels is there again after.
 

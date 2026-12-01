@@ -1042,9 +1042,13 @@ class SkirmishTests(unittest.TestCase):
 
         def fighter(realm, coming, sid, band, defence, moves, news):
             seen.append((coming["id"], sid, band, defence, len(moves), list(news)))
+            drawn = ["".join(c[0] for c in row) for row in R.march_rows(realm, 60, 16)]    # the screen is drawn meanwhile
+            seen[-1] += (any("▲" in line for line in drawn),)
             return fighter.gives
         for gives, stopped in ((3, True), (-3, False)):
             spec = copy.deepcopy(LAND)
+            for sid, at in (("hold", [20, 80]), ("ford", [80, 80]), ("fen", [80, 10])):
+                spec["sites"][sid]["at"] = at
             spec["threats"]["boars"].update(strength=4, field="voice * 2")           # Sen brings 4 against 4: by a hair
             spec["threats"]["boars"]["swing"] = 0.2
             r = land(4, skirmish=True, **spec)
@@ -1055,6 +1059,26 @@ class SkirmishTests(unittest.TestCase):
             news = r.end_season()
             self.assertEqual(any("stopped at the Ford by Sen" in t for t, _ in news), stopped, (gives, news))
         self.assertEqual(seen[0][:5], ("boars", "ford", ["sen"], 4.0, 3))
+        spec = copy.deepcopy(LAND)                                           # one that comes to the site it was bound for,
+        for sid, at in (("hold", [20, 80]), ("ford", [80, 80]), ("fen", [80, 10])):   # where a hero stands: its road is run
+            spec["sites"][sid]["at"] = at
+        r = land(skirmish=True, **spec)
+        fighter.gives = 0
+        r.fighter = fighter
+        del seen[:]
+        r.do({"threat": "crows"}, [])
+        r.end_season()
+        r.end_season()
+        self.assertEqual(seen[0][:3] + seen[0][-1:], ("crows", "ford", ["sen"], True))    # and it is drawn there
+        self.assertEqual(R.hero_state(r, "ilka"), ("idle", "warn"))
+        self.assertEqual(R.hero_state(r, "sen"), ("mending", "dim"))
+        r.send("ilka", "fen")
+        self.assertEqual(R.hero_state(r, "ilka"), ("on the road", "good"))
+        m = R.orders_menu(r)
+        ilka = next(i for i in m.items if i.label == "Ilka")
+        self.assertEqual((ilka.state, ilka.tone), ("on the road", "good"))
+        self.assertEqual([(i.label, i.state) for i in ilka.items if i.state], [("the Fen (4 seasons)", "bound")])
+        fighter.gives = -3
         r = land(skirmish=True)                                              # the hold's own fights too
         r.fighter = fighter
         del seen[:]

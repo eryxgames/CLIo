@@ -2154,12 +2154,13 @@ def march_rows(realm, w, h, unicode=True, ink=(255, 176, 40)):
     for sid, (x, y, bw, sign, seen) in shown.items():    # what stands at each, and what kind of place it is
         site = realm.sites[sid]
         tone = TONES.get(site.get("tone"), ink) if seen else faint
-        tags = [(hero + " " + realm.hero_name(k), (255, 255, 255)) for k in realm.standing(sid)]
+        tags = [(hero + " " + realm.hero_name(k), (255, 255, 255) if hero_state(realm, k)[0] == "idle" else TONES["cool"])
+                for k in realm.standing(sid)]            # white: nothing ordered yet; else, about something
         tags += [(hero + " " + realm.hero_name(k), dim) for k, v in s.get("heroes", {}).items()
                  if v["at"] == sid and v["hurt"]]
         tags += [("%s %d" % (threat, c["strength"]), hot) for c in s["coming"]
-                 if c.get("site") == sid and c.get("path") is not None
-                 and c["leg"] == realm.roads[sid][c["path"][0]][0]]
+                 if c.get("site") == sid and c.get("path") is not None     # standing there: not yet gone on,
+                 and (not c["path"] or c["leg"] == realm.roads[sid][c["path"][0]][0])]   # or come to where it was bound
         held = s.get("sites", {}).get(sid, {}).get("held")
         if held and seen:                                # something holds the place
             tags.append(("%s %d" % (threat, held["strength"]), hot))
@@ -2288,6 +2289,21 @@ def strip_marks(text):
     return re.sub(r"\{[^{}]*\}", "", str(text))
 
 
+def hero_state(realm, hid):
+    """How a hero stands this season, as a word and a tone for a menu: mending, on the road, at a task,
+    done with a working - or idle, with nothing ordered yet."""
+    h = realm.state["heroes"][hid]
+    if h["hurt"]:
+        return "mending", "dim"
+    if h["path"]:
+        return "on the road", "good"
+    if h["task"]:
+        return "at work", "good"
+    if h.get("spent") == realm.state["turn"]:
+        return "done", "good"
+    return "idle", "warn"
+
+
 def orders_menu(realm, arts=(), game_menu=True):
     """Everything that can be ordered, as one menu of menus. Each thing to do has as its id the order as
     it would be typed (``send ilka fen clear``), and the prompt does it as if it were."""
@@ -2315,7 +2331,12 @@ def orders_menu(realm, arts=(), game_menu=True):
                 there.append({"id": "send %s %s %s" % (hid, sid, tid), "label": str(task.get("name") or tid),
                               "hint": realm.fill(task.get("text") or ""), "locked": why or None})
             if there:
-                mine.append({"label": "%s (%s)" % (realm.label(sid), far), "items": there})
+                here = sid == h["at"] and not h["path"]                    # where he stands; where he is bound
+                bound = bool(h["path"]) and sid == h["path"][-1]
+                mine.append({"label": "%s (%s)" % (realm.label(sid), far), "items": there,
+                             "note": "HERE" if here else "BOUND THERE" if bound else "",
+                             "state": "here" if here else "bound" if bound else "",
+                             "tone": "good" if here else "warn" if bound else None})
         mine.insert(0, {"id": "hero %s" % hid, "label": "Who %s is" % realm.hero_name(hid), "hint": realm.strengths(hid)})
         for wid, w in realm.workings.items():
             why = realm.working_why_not(hid, wid)
@@ -2326,8 +2347,10 @@ def orders_menu(realm, arts=(), game_menu=True):
                 mine.append({"id": "give %s %s" % (gid, hid), "label": "Take the %s" % realm.label(gid).lower(),
                              "hint": realm.fill(realm.gear[gid].get("text") or "")})
         if mine:
-            items.append({"label": realm.Hero(hid), "note": realm.strengths(hid).rstrip("."),
-                          "hint": strip_marks(hero_lines(realm)[list(s["heroes"]).index(hid)]), "items": mine})
+            state, tone = hero_state(realm, hid)
+            items.append({"label": realm.Hero(hid), "note": state.upper(), "state": state, "tone": tone,
+                          "hint": "%s %s" % (strip_marks(hero_lines(realm)[list(s["heroes"]).index(hid)]),
+                                             realm.strengths(hid)), "items": mine})
     look = [{"id": "look", "label": "How it stands"}, {"id": "works", "label": "The works"}, {"id": "sky", "label": "The sky"},
             {"id": "news", "label": "The news again"}]
     if realm.sites:

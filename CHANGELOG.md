@@ -75,6 +75,14 @@ Notable changes to CLIo. Versions follow [semantic versioning](https://semver.or
   road, at work, done, mending - and in his own menu the place he stands at says HERE and the
   one he is bound for BOUND THERE; on the map a hero with nothing ordered is white. A menu
   item's `note` is painted in its `tone` where it has one.
+- **Workings that are learned**: `"learned": true` on a working, and a hero does it only when
+  he knows it - from his data (`knows`), from an effect (`teach`), with a level (`learns`), or
+  from another hero (`teach sen storm ka`: `lessons`, `learn`, `taught`). `knows_<working>` in
+  formulas; a hero's page lists what he knows.
+- **A following**: a realm's `following` lets hands leave the works to walk with a hero
+  (`follow gram 2`), adding to his strengths; when he is hurt one may be lost.
+- **A stable**: the effect `stable` keeps mounts at the hold, and `give strider ilka` gives one
+  to a hero, as gear is given.
 - A realm's panels say names by id, can be wider than the text (`"width"`), and a text widget
   can be in line letters (`"letters": true`); `tide_next` and `tide_after` are the tide ahead.
 

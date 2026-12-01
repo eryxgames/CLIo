@@ -3708,6 +3708,25 @@ he is. A hero can start with some (`"gear": "sidearm"`). Gear with `wear` (a for
 each season it is carried) fails for good (`break_text`). In formulas a gear's id is how many the
 hold has. `gear` lists the store.
 
+**Workings that are learned.** A working with `"learned": true` is done only by a hero who knows
+it. A hero knows what his data says (`"knows": ["storm"]`), what an effect teaches him
+(`{"teach": "storm"}`: whoever is at the task or working; `{"teach": {"ka": "storm"}}`: one who
+is named), what he comes to with a level (`"learns": {"3": "drill"}` on the hero), and what
+another hero teaches him: `teach sen storm ka`, both in one place and neither busy, a season of
+both - or as many seasons as the working's `"lessons"`. `"learn"` is a formula the pupil must
+meet (`learn_text` when he does not); `"taught": false` is a working nobody can pass on.
+`knows_<working>` reads how many heroes know it. A hero's page lists what he knows.
+
+**A following.** With `"following": {"name": "spear", "names": "spears", "most": "level - 1",
+"each": {"might": 1}, "risk": 0.5}` in the realm, hands leave the works to walk with a hero:
+`follow gram 2`, at the hold. Each adds `each` to his strengths, wherever he goes; `most` (a
+formula read with him as the one acting; `if` likewise, with `if_text`) is how many he can lead.
+They are people still - they eat - and they work at nothing. When he is hurt, `risk` is the
+chance one of them is lost (`lost_text`). `following` reads how many follow, all told.
+
+**A stable.** The effect `{"stable": {"strider": 1}}` puts a mount at the hold for whoever
+wants one: `give strider ilka` (his own goes back). `stable_<mount>` reads how many wait.
+
 **Lairs, and sites that are taken.** A site's `"lair": {"start": 2, "grows": "0.5 + deep", "max":
 12, "grow_text": "..."}` is a number that grows each season; formulas read it as `lair_<site>`
 (a threat's `chance` and `strength`, say), the map shows it under the site (`grow_text` is said as

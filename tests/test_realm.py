@@ -1149,6 +1149,117 @@ class HandsTests(unittest.TestCase):
             self.assertIn(part, flat)
 
 
+class LearnAndFollowTests(unittest.TestCase):
+    def spec(self):
+        spec = dict(copy.deepcopy(LAND), **copy.deepcopy(LandTests.ARTS))
+        spec["workings"]["storm"].update(learned=True, lessons=2, learn="voice >= 1", learn_text="{Who} has no voice for it.")
+        spec["workings"]["drill"] = {"name": "Drill", "learned": True, "taught": False, "do": [{"stock": {"wood": 1}}]}
+        spec["workings"]["knot"] = {"name": "Knot", "learned": True}
+        spec["heroes"]["sen"].update(knows=["storm"], at="hold")
+        spec["heroes"]["ilka"]["learns"] = {"2": "drill"}
+        spec["heroes"]["ost"].update(start=True, voice=1)
+        spec["sites"]["ford"]["tasks"] = {"read": {"seasons": 1, "do": [{"teach": "knot"}, {"stable": {"strider": 1}}]}}
+        spec["following"] = {"name": "spear", "most": "level", "each": {"might": 1}, "risk": 1,
+                             "lost_text": "One who followed {who} is lost."}
+        return spec
+
+    def test_a_working_that_is_learned_is_found_taught_or_come_to(self):
+        r = land(**self.spec())
+        self.assertEqual((r.knows("sen"), r.knows("ilka"), r.env()["knows_storm"]), (["storm"], [], 1))
+        self.assertEqual(r.work("ost", "storm"), (False, "Ost has not learned it."))
+        self.assertEqual(r.teach("sen", "storm", "ilka"), (False, "Ilka has no voice for it."))
+        self.assertEqual(r.teach("ilka", "storm", "ost"), (False, "Ilka does not know that to teach it."))
+        self.assertEqual(r.teach("sen", "storm", "ost"), (True, "Ost sits with Sen over storm: 1 of 2 seasons."))
+        self.assertEqual(r.teach("sen", "storm", "ost"), (False, "Sen has done a working this season."))
+        self.assertIn("Learning storm: 1 of 2 seasons.", " ".join(x for x, _, _ in R.sheet_lines(r, "ost")))
+        r.end_season()
+        self.assertEqual(r.teach("sen", "storm", "ost"), (True, "Ost has learned a working: Storm."))
+        self.assertEqual((r.knows("ost"), r.env()["knows_storm"], r.state["heroes"]["ost"].get("lessons")), (["storm"], 2, {}))
+        self.assertEqual(r.teach("sen", "storm", "ost"), (False, "Ost knows it already."))
+        self.assertIn("{key}Knows{/} {item}Storm{/}.", [x for x, _, _ in R.sheet_lines(r, "ost")])
+        self.assertIn("It is learned, not come by: Sen, Ost know it.", [x for x, _, _ in R.working_lines(r)])
+        r.send("ilka", "ford", "read")                                       # found: who does the task learns it
+        news = []
+        for _ in range(3):
+            news += r.end_season()
+        self.assertIn(("Ilka has learned a working: Knot.", "success"), news)
+        self.assertEqual((r.knows("ilka"), r.state["stable"]), (["knot"], {"strider": 1}))
+        r.deed("ilka", news)                                                 # the second deed: level 2, and what comes with it
+        self.assertEqual(r.knows("ilka"), ["knot", "drill"])
+        r.state["heroes"]["ilka"]["at"] = "hold"
+        self.assertEqual(r.teach("ilka", "drill", "sen"), (False, "Drill cannot be taught. It is come to alone."))
+        self.assertEqual(r.work("ilka", "drill")[0], True)
+        self.assertEqual(R.problems(Data({"hold": dict(HOLD, **self.spec())})), [])
+        bad = dict(copy.deepcopy(HOLD), **self.spec())
+        bad["heroes"]["sen"]["knows"] = ["ward"]
+        bad["heroes"]["ilka"]["learns"] = {"9": "ghost"}
+        bad["workings"]["storm"].update(lessons=0, learn="wit > 1")
+        bad["sites"]["ford"]["tasks"]["read"]["do"] = [{"teach": {"nobody": "luck"}}, {"stable": {"mule": 1}}]
+        bad["following"].update(each={"wit": 1}, most="rank")
+        bad["mounts"]["spear"] = {}
+        text = "\n".join(R.problems(Data({"hold": bad})))
+        for part in ("hero 'sen' knows 'ward', which is not a working that is learned", "learns at '9', which is no level",
+                     "hero 'ilka' learns 'ghost'", "working 'storm' lessons should be", "working 'storm' learn reads wit",
+                     "teaches 'nobody', who is not in heroes", "teaches 'luck', which is not a working that is learned",
+                     "stable names 'mule', which is not a mount", "following each 'wit' is no strength",
+                     "following most reads rank", "'spear' is a mount and something else too"):
+            self.assertIn(part, text)
+
+    def test_hands_follow_a_hero_and_a_mount_waits_in_the_stable(self):
+        r = land(**self.spec())
+        r.arrange("feed")
+        idle = r.idle()
+        self.assertEqual((r.follow_most("ilka"), idle), (1, 2))
+        self.assertEqual(r.follow("ilka", 2), (False, "Ilka can lead 1 spear, no more."))
+        self.assertEqual(r.follow("ilka", 1), (True, "Ilka leads 1 spear."))
+        self.assertEqual((r.stat("ilka", "might"), r.idle(), r.env()["idle"], r.env()["busy"], r.env()["following"]),
+                         (4, idle - 1, idle - 1, 3, 1))
+        self.assertIn("leads 1 spear", " ".join(R.hero_lines(r)))
+        self.assertIn("+1 from 1 spear", " ".join(x for x, _, _ in R.sheet_lines(r, "ilka")))
+        r.state["heroes"]["ilka"]["deeds"] = 4
+        self.assertEqual(r.follow("ilka", 3), (False, "There are not the idle hands for it: 1."))
+        self.assertEqual(r.follow("ilka", 2)[0], True)
+        r.lose_people(1)                                                     # fewer people: the works give first, then he does
+        self.assertEqual((r.state["people"], sum(r.state["hands"].values()), r.led()), (3, 1, 2))
+        r.lose_people(2)
+        self.assertEqual((sum(r.state["hands"].values()), r.led(), r.idle()), (0, 1, 0))
+        news = []
+        r.bleed("ilka", news)                                                # hurt: one who followed does not come home
+        self.assertEqual((news, r.state["people"], r.led()), ([("One who followed Ilka is lost.", "combat")], 0, 0))
+        r.state["people"] = 4
+        r.state["heroes"]["sen"]["at"] = "ford"
+        self.assertEqual(r.follow("sen", 1), (False, "Sen is not at the Hold."))
+        self.assertEqual(r.follow("ilka", 0), (True, "Ilka goes alone."))
+        self.assertEqual(r.give("strider", "ilka"), (False, "There is none of those at the Hold."))
+        r.do({"stable": {"strider": 1}}, [])
+        self.assertEqual(r.env()["stable_strider"], 1)
+        self.assertEqual(r.give("strider", "ilka"), (True, "Ilka rides the strider now."))
+        self.assertEqual((r.state["heroes"]["ilka"]["mount"], r.state["stable"]["strider"], r.trip("ilka", "fen")), ("strider", 0, 3))
+        self.assertEqual(r.give("strider", "ilka"), (False, "There is none of those at the Hold."))
+
+    def test_teaching_following_and_the_stable_at_the_prompt_and_in_the_menu(self):
+        def change(blob):
+            blob["ford"].update(self.spec())
+            del blob["ford"]["sites"]["cave"]
+        folder = PlayTests.game(self, {"realms.json": change})
+        r = R.make(GameData(folder), "ford", 3)
+        r.do({"stable": {"strider": 1}}, [])
+        m = R.orders_menu(r, ("make", "sing"))
+
+        def under(it):
+            return [x for sub in it.items for x in ([sub] + under(sub))]
+        got = {i.id: i for it in m.items for i in under(it)}
+        for want in ("teach sen storm ost", "follow ilka 0", "follow ilka 1", "give strider ilka", "sing sen storm"):
+            self.assertIn(want, got)
+        self.assertNotIn("sing ilka storm", got)                             # not learned: not his to try
+        self.assertNotIn("teach sen storm ilka", [k for k in got if not m.why_not(got[k])])
+        flat = " ".join(Session(folder, ["teach sen storm ost", "teach sen", "follow ilka 1", "follow ilka", "heroes",
+                                         "hero ost", "quit"], seed=3).run().split())
+        for part in ("Ost sits with Sen over storm: 1 of 2 seasons.", "Say who teaches, what, and whom", "Ilka leads 1 spear. Idle:",
+                     "Say who, and how many", "leads 1 spear", "Learning storm: 1 of 2 seasons."):
+            self.assertIn(part, flat)
+
+
 class LikeAndEndingsTests(unittest.TestCase):
     def test_a_realm_like_another_has_all_of_it_changed(self):
         realms = {"hold": HOLD,

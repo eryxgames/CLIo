@@ -3716,6 +3716,8 @@ another hero teaches him: `teach sen storm ka`, both in one place and neither bu
 both - or as many seasons as the working's `"lessons"`. `"learn"` is a formula the pupil must
 meet (`learn_text` when he does not); `"taught": false` is a working nobody can pass on.
 `knows_<working>` reads how many heroes know it. A hero's page lists what he knows.
+In the orders menu a hero with more than three workings has them under one heading: the
+realm's `"workings_name"` ("Workings"), with `"workings_text"` as its hint.
 
 **A following.** With `"following": {"name": "spear", "names": "spears", "most": "level - 1",
 "each": {"might": 1}, "risk": 0.5}` in the realm, hands leave the works to walk with a hero:

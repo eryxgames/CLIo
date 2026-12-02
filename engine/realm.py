@@ -2525,6 +2525,9 @@ def hero_state(realm, hid):
     return "idle", "warn"
 
 
+GROUP = 3                 # more workings than this in a hero's menu go under one heading
+
+
 def orders_menu(realm, arts=(), game_menu=True):
     """Everything that can be ordered, as one menu of menus. Each thing to do has as its id the order as
     it would be typed (``send ilka fen clear``), and the prompt does it as if it were."""
@@ -2559,12 +2562,21 @@ def orders_menu(realm, arts=(), game_menu=True):
                              "state": "here" if here else "bound" if bound else "",
                              "tone": "good" if here else "warn" if bound else None})
         mine.insert(0, {"id": "hero %s" % hid, "label": "Who %s is" % realm.hero_name(hid), "hint": realm.strengths(hid)})
+        arts_ = []
         for wid, w in realm.workings.items():
             if w.get("learned") and wid not in realm.knows(hid):         # (what he has not learned is not his to try)
                 continue
             why = realm.working_why_not(hid, wid)
-            mine.append({"id": "%s %s %s" % (str(w.get("verb") or "use"), hid, wid), "label": realm.label(wid),
-                         "hint": realm.fill(w.get("text") or ""), "note": str(w.get("kind") or ""), "locked": why or None})
+            arts_.append({"id": "%s %s %s" % (str(w.get("verb") or "use"), hid, wid), "label": realm.label(wid),
+                          "hint": realm.fill(w.get("text") or ""), "note": str(w.get("kind") or ""), "locked": why or None})
+        if len(arts_) > GROUP:                                           # many: a menu of their own, saying how many are open
+            ready = sum(1 for a in arts_ if not a["locked"])
+            mine.append({"label": str(realm.spec.get("workings_name") or "Workings"), "items": arts_,
+                         "note": "%d OPEN" % ready if ready else "", "tone": "good" if ready else None,
+                         "hint": "What %s can do, one working a season." % realm.hero_name(hid)
+                         if "workings_text" not in realm.spec else realm.fill(realm.spec["workings_text"])})
+        else:
+            mine += arts_
         taught = [{"id": "teach %s %s %s" % (hid, wid, other), "label": "%s, to %s" % (realm.label(wid), realm.hero_name(other)),
                    "hint": "A season of both of them.", "locked": realm.teach_why_not(hid, wid, other) or None}
                   for wid in realm.knows(hid) if realm.workings[wid].get("taught") is not False

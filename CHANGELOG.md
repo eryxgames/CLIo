@@ -83,6 +83,8 @@ Notable changes to CLIo. Versions follow [semantic versioning](https://semver.or
   (`follow gram 2`), adding to his strengths; when he is hurt one may be lost.
 - **A stable**: the effect `stable` keeps mounts at the hold, and `give strider ilka` gives one
   to a hero, as gear is given.
+- In a realm's orders menu a hero with more than three workings has them under one heading
+  (`workings_name`, `workings_text` in the realm), which says how many are open to him now.
 - A realm's panels say names by id, can be wider than the text (`"width"`), and a text widget
   can be in line letters (`"letters": true`); `tide_next` and `tide_after` are the tide ahead.
 

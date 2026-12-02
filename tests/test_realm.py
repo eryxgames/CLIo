@@ -4,6 +4,7 @@
 season (yields, hunger, growth), orders, effects, threats told ahead, events and their choices, how a
 realm ends, the steward, checks, and the realm starter played at a prompt, saved and loaded; sites,
 roads, heroes sent to tasks, mounts, and threats that walk the roads and are met on them."""
+from unittest import mock
 import copy
 import io
 import json
@@ -1252,6 +1253,13 @@ class LearnAndFollowTests(unittest.TestCase):
         for want in ("teach sen storm ost", "follow ilka 0", "follow ilka 1", "give strider ilka", "sing sen storm"):
             self.assertIn(want, got)
         self.assertNotIn("sing ilka storm", got)                             # not learned: not his to try
+        with mock.patch.object(R, "GROUP", 9):                               # few workings: in his own menu, as they were
+            sen = next(it for it in R.orders_menu(r, ("make", "sing")).items if it.label == "Sen")
+        self.assertIn("sing sen storm", [i.id for i in sen.items])
+        sen = next(it for it in m.items if it.label == "Sen")               # many: under one heading, saying how many are open
+        group = next(i for i in sen.items if i.label == "Workings")
+        self.assertIn("sing sen storm", [i.id for i in group.items])
+        self.assertEqual((group.note, group.tone), ("%d OPEN" % sum(1 for i in group.items if not i.locked), "good"))
         self.assertNotIn("teach sen storm ilka", [k for k in got if not m.why_not(got[k])])
         flat = " ".join(Session(folder, ["teach sen storm ost", "teach sen", "follow ilka 1", "follow ilka", "heroes",
                                          "hero ost", "quit"], seed=3).run().split())

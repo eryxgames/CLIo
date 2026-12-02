@@ -4,6 +4,15 @@ Notable changes to CLIo. Versions follow [semantic versioning](https://semver.or
 
 ## Unreleased
 
+### Changed
+- **Realms in parts.** `engine/realm.py` was one file of 3,650 lines; it is now the way in, and
+  what it did lives in `engine/realms/`: the `Realm` put together (`model.py`) from `core`,
+  `works`, `effects`, `land`, `heroes`, `following`, `workings`, `threats`, `fights` and
+  `season`, with `steward`, `telling`, `chart`, `screen`, `ordermenu`, `playing`, `checks` and
+  `cli` around it and `base` for what they share. Nothing a game or a caller sees has changed:
+  every name is still in `engine.realm`, and `python -m engine.realm GAME` runs as before. A
+  number a part reads for itself (`GROUP`, `LUCKS`) is changed in that part.
+
 ### Added
 
 - **Realms have a land**: `sites` joined by `roads` (so many seasons each, over a `ground`), and

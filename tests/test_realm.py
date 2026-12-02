@@ -21,6 +21,7 @@ sys.path.insert(0, HERE)
 
 from helpers import Session  # noqa: E402
 from engine import realm as R  # noqa: E402
+from engine.realms import ordermenu  # noqa: E402
 from engine.data import GameData  # noqa: E402
 from engine.realm import Realm  # noqa: E402
 from engine.term import visible_len  # noqa: E402
@@ -1253,7 +1254,7 @@ class LearnAndFollowTests(unittest.TestCase):
         for want in ("teach sen storm ost", "follow ilka 0", "follow ilka 1", "give strider ilka", "sing sen storm"):
             self.assertIn(want, got)
         self.assertNotIn("sing ilka storm", got)                             # not learned: not his to try
-        with mock.patch.object(R, "GROUP", 9):                               # few workings: in his own menu, as they were
+        with mock.patch.object(ordermenu, "GROUP", 9):                               # few workings: in his own menu, as they were
             sen = next(it for it in R.orders_menu(r, ("make", "sing")).items if it.label == "Sen")
         self.assertIn("sing sen storm", [i.id for i in sen.items])
         sen = next(it for it in m.items if it.label == "Sen")               # many: under one heading, saying how many are open
@@ -1266,6 +1267,28 @@ class LearnAndFollowTests(unittest.TestCase):
         for part in ("Ost sits with Sen over storm: 1 of 2 seasons.", "Say who teaches, what, and whom", "Ilka leads 1 spear. Idle:",
                      "Say who, and how many", "leads 1 spear", "Learning storm: 1 of 2 seasons."):
             self.assertIn(part, flat)
+
+
+class PartsTests(unittest.TestCase):
+    def test_realms_are_in_parts_and_engine_realm_is_the_way_in(self):
+        import importlib
+        import subprocess
+        folder = os.path.join(os.path.dirname(os.path.abspath(R.__file__)), "realms")
+        parts = sorted(n[:-3] for n in os.listdir(folder) if n.endswith(".py") and n != "__init__.py")
+        self.assertEqual(len(parts), 20)
+        for part in parts:                                                   # each alone, in a fresh Python: no part
+            done = subprocess.run([sys.executable, "-c", "import engine.realms.%s" % part],   # leans on being loaded after another
+                                  cwd=os.path.dirname(os.path.dirname(folder)), capture_output=True, text=True)
+            self.assertEqual((part, done.returncode, done.stderr), (part, 0, ""))
+            mod = importlib.import_module("engine.realms." + part)
+            self.assertTrue((mod.__doc__ or "").strip(), part)
+            self.assertLess(len(open(mod.__file__, encoding="utf-8").read().splitlines()), 600, part)
+            for name, thing in vars(mod).items():                            # and everything a part makes is in engine.realm
+                if not name.startswith("_") and getattr(thing, "__module__", "") == mod.__name__:
+                    self.assertIs(getattr(R, name), thing, name)
+        self.assertEqual([c.__name__ for c in Realm.__mro__[1:-1]],
+                         ["Core", "Works", "Effects", "Land", "Heroes", "Following", "Workings", "Threats", "Fights", "Season"])
+        self.assertLess(len(open(R.__file__, encoding="utf-8").read().splitlines()), 80)
 
 
 class LikeAndEndingsTests(unittest.TestCase):

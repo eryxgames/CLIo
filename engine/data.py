@@ -124,7 +124,7 @@ class GameData:
         self.stages = load("stages") or {}             # arcade stages played in real time (engine/arcade.py)
         self.skirmishes = load("skirmishes") or {}     # real-time strategy on a map (engine/rts.py)
         self.sims = load("sims") or {}                 # vehicles and systems in fixed steps (engine/sim.py)
-        self.realms = load("realms") or {}             # turn-based strategy, a season at a time (engine/realm.py)
+        self.realms = load("realms") or {}             # turn-based strategy, a season at a time (engine/realm.py, engine/realms/)
         if isinstance(self.realms, dict) and any(isinstance(v, dict) and "like" in v for v in self.realms.values()):
             from .realm import inherit
             self.realms = inherit(self.realms)           # a realm that is "like" another has all of it, changed

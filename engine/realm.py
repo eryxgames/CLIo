@@ -43,6 +43,7 @@ from .realms.workings import *      # noqa: F401,F403
 from .realms.threats import *      # noqa: F401,F403
 from .realms.fights import *      # noqa: F401,F403
 from .realms.season import *      # noqa: F401,F403
+from .realms.songs import *      # noqa: F401,F403
 from .realms.model import *      # noqa: F401,F403
 from .realms.steward import *      # noqa: F401,F403
 from .realms.telling import *      # noqa: F401,F403

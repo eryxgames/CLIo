@@ -4,7 +4,7 @@ from __future__ import annotations
 from .base import ARRANGE, HELP, HERO_HELP, MOVES, number
 from .model import Realm
 from .steward import answer, tend
-from .telling import hero_lines, map_lines, sheet_lines, working_lines, works_lines
+from .telling import hero_lines, map_lines, sheet_lines, song_lines, working_lines, works_lines
 from .screen import VIEWS, keep_screen, menu_over, show, tell, view_of
 from .ordermenu import hands_menu, orders_menu, work_items, works_rows
 
@@ -187,12 +187,20 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None):
         if line is None:
             return "quit"
         words = line.strip().split()
-        if not words:
-            show(ui, realm)
-            continue
+        if not words:                                    # Enter alone: the orders, where the screen is kept
+            from .. import menu as menus                 # (how the realm stands is on it already); else how it stands
+            if ui.term.pinned and menus.able(ui):
+                words = ["orders"]
+            else:
+                show(ui, realm)
+                continue
         verb, rest = words[0].lower(), words[1:]
         if verb in ("quit", "q", "exit"):
             return "quit"
+        if verb in ("songs", "song") and realm.spec.get("songs"):
+            for text, role, ind in song_lines(realm) or [("Nobody is sung of yet.", "hint", " ")]:
+                say(text, role, ind)
+            continue
         if verb in ("orders", "o", "order"):
             got = menu_over(ui, realm, orders_menu(realm, arts, bool(menu)))
             queued = got.id if got is not None and got.id and got.id != "back" else None
@@ -412,6 +420,9 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None):
             say("Orders: " + helps, "hint")
     if s.get("why"):
         say(s["why"], "story")
+    if s["result"] in ("won", "lost"):
+        for text, role, _ in song_lines(realm):
+            say(text, role)
     return s["result"]
 
 

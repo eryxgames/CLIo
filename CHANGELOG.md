@@ -4,6 +4,18 @@ Notable changes to CLIo. Versions follow [semantic versioning](https://semver.or
 
 ## Unreleased
 
+### Added
+- **Songs**: a realm's `"songs"` are lines of `if` and `say`; when the realm ends, each hero it
+  had - the living, then the fallen - is given the first line that holds of him, and they are
+  said under the last words (`songs_name`, `fallen_word`; `songs` at the prompt says them as
+  they would be now). An `if` reads the hero's strengths and `level`, and his own count: `deeds`,
+  `fell`, `served`, `tasks`, `failed`, `won`, `beaten`, `hurts`, `bled`, `taught`, `workings`,
+  `learned`, `spears`, `named`, `mounted`, `armed`, `stood`. `of` keeps a line for one hero. A
+  part of its own, `engine/realms/songs.py`.
+- In a realm's menus Left on the first page leaves the menu, as Esc does (on a value it still
+  changes it): a menu's `left_closes`. Where a realm's screen is kept, Enter alone at the prompt
+  opens the orders.
+
 ### Changed
 - **Realms in parts.** `engine/realm.py` was one file of 3,650 lines; it is now the way in, and
   what it did lives in `engine/realms/`: the `Realm` put together (`model.py`) from `core`,

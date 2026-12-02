@@ -113,6 +113,7 @@
   "engine/realms/playing.py",
   "engine/realms/screen.py",
   "engine/realms/season.py",
+  "engine/realms/songs.py",
   "engine/realms/steward.py",
   "engine/realms/telling.py",
   "engine/realms/threats.py",

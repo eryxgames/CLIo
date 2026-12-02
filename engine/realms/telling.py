@@ -255,3 +255,17 @@ def hero_state(realm, hid):
     if h.get("spent") == realm.state["turn"]:
         return "done", "good"
     return "idle", "warn"
+
+
+def song_lines(realm):
+    """The songs of a realm that has ended, as lines to say: a heading (the realm's ``songs_name``), then
+    a line for each hero who has one."""
+    got = realm.songs()
+    if not got:
+        return []
+    out = [(realm.fill(str(realm.spec.get("songs_name") or "What is sung of them")), "title", " ")]
+    for name, title, text, fell in got:
+        who = "{item}%s{/}%s%s" % (name, " the %s" % title if title and title.lower() not in name.lower() else "",
+                                   " {hint}(%s){/}" % realm.fill(str(realm.spec.get("fallen_word") or "fallen")) if fell else "")
+        out.append(("%s. %s" % (who, text), "story", " "))
+    return out

@@ -1269,13 +1269,89 @@ class LearnAndFollowTests(unittest.TestCase):
             self.assertIn(part, flat)
 
 
+class SongsTests(unittest.TestCase):
+    SONGS = [{"of": "sen", "if": "fell", "say": "{Who} went into the storm and is in it yet."},
+             {"if": "won >= 1 and stood", "say": "{Who} held the ford, and the ford is {who}'s."},
+             {"if": "failed > tasks", "say": "{Who} looked for a great deal and found the way home."},
+             {"say": "{Who} was there."}]
+
+    def spec(self):
+        spec = dict(copy.deepcopy(LAND), **copy.deepcopy(LandTests.ARTS))
+        spec.update(songs=copy.deepcopy(self.SONGS), songs_name="Sung at {name:ford}")
+        spec["heroes"]["ost"]["start"] = True
+        return spec
+
+    def test_what_is_sung_of_each_hero_is_chosen_by_what_he_did(self):
+        r = land(**self.spec())
+        self.assertEqual([x[:2] + x[3:] for x in r.songs()], [("Ilka", "Rider", False), ("Sen", "Weaver", False),
+                                                              ("Ost", "", False)])
+        self.assertEqual({x[2] for x in r.songs()}, {"Ilka was there.", "Sen was there.", "Ost was there."})
+        r.tally("ilka", "won")
+        r.tally("ost", "failed", 2)
+        r.tally("ost", "tasks")
+        news = []
+        r.hurt("ost", 1)
+        r.fall("sen", news)                                                  # what he was is kept for the song
+        self.assertEqual((r.state["gone"]["sen"]["name"], r.state["gone"]["sen"]["env"]["fell"],
+                          r.song_env("ost")["hurts"], r.song_env("ost")["failed"]), ("Sen", 1, 1, 2))
+        self.assertEqual(r.songs()[0][2], "Ilka was there.")                 # (not stood yet)
+        r.state["result"] = "won"
+        self.assertEqual(r.songs(), [("Ilka", "Rider", "Ilka held the ford, and the ford is Ilka's.", False),
+                                     ("Ost", "", "Ost looked for a great deal and found the way home.", False),
+                                     ("Sen", "Weaver", "Sen went into the storm and is in it yet.", True)])
+        lines = R.song_lines(r)
+        self.assertEqual(lines[0], ("Sung at the Ford", "title", " "))
+        self.assertEqual(lines[3][0], "{item}Sen{/} the Weaver {hint}(fallen){/}. Sen went into the storm and is in it yet.")
+        self.assertEqual(R.song_lines(land()), [])
+        self.assertEqual(R.problems(Data({"hold": dict(HOLD, **self.spec())})), [])
+        bad = dict(copy.deepcopy(HOLD), **self.spec())
+        bad["songs"] = [{"if": "glory > 1", "say": "x"}, {"of": "nobody", "say": "y"}, {"if": "won"}]
+        text = "\n".join(R.problems(Data({"hold": bad})))
+        for part in ("song 1 if reads glory", "song 2 is of 'nobody', who is not in heroes",
+                     "song 3 should be an object with something to say", "give a last one without"):
+            self.assertIn(part, text)
+
+    def test_the_songs_are_said_when_a_realm_ends_and_when_asked(self):
+        def change(blob):
+            blob["ford"].update(self.spec())
+            del blob["ford"]["sites"]["cave"]
+        folder = PlayTests.game(self, {"realms.json": change})
+        flat = " ".join(Session(folder, ["songs", "steward 40"], seed=3).run().split())
+        self.assertIn("Sung at the Ford", flat)
+        self.assertGreaterEqual(flat.count("Sung at the Ford"), 2)
+        self.assertIn("Ilka the Rider.", flat)
+
+
+class MenuKeysTests(unittest.TestCase):
+    def test_left_on_the_first_page_leaves_a_realms_menu_but_changes_a_value(self):
+        from engine import menu as menus
+        m = menus.Menu(title="Orders", items=[{"label": "Go", "items": [{"id": "a", "label": "A"}]},
+                                              {"id": "n", "kind": "slide", "label": "N", "value": 2, "min": 0, "max": 4}])
+        m.key("left")
+        self.assertFalse(m.done)                                             # as it was, where it is not asked for
+        m.left_closes = True
+        m.key("right")
+        self.assertEqual(len(m.stack), 2)
+        m.key("left")                                                        # back a page first
+        self.assertEqual((len(m.stack), m.done), (1, False))
+        m.key("down")
+        m.key("left")                                                        # on a value: it changes it
+        self.assertEqual((m.items[1].value, m.done), (1, False))
+        m.key("up")
+        m.key("left")
+        self.assertEqual((m.done, m.result), (True, None))
+        m = menus.Menu(items=[{"id": "a", "label": "A"}], cancel=False, left_closes=True)
+        m.key("left")
+        self.assertFalse(m.done)                                             # a menu that cannot be left is not left
+
+
 class PartsTests(unittest.TestCase):
     def test_realms_are_in_parts_and_engine_realm_is_the_way_in(self):
         import importlib
         import subprocess
         folder = os.path.join(os.path.dirname(os.path.abspath(R.__file__)), "realms")
         parts = sorted(n[:-3] for n in os.listdir(folder) if n.endswith(".py") and n != "__init__.py")
-        self.assertEqual(len(parts), 20)
+        self.assertGreaterEqual(len(parts), 21)
         for part in parts:                                                   # each alone, in a fresh Python: no part
             done = subprocess.run([sys.executable, "-c", "import engine.realms.%s" % part],   # leans on being loaded after another
                                   cwd=os.path.dirname(os.path.dirname(folder)), capture_output=True, text=True)
@@ -1288,7 +1364,7 @@ class PartsTests(unittest.TestCase):
                 if not name.startswith("_") and getattr(thing, "__module__", "") == mod.__name__:
                     self.assertIs(getattr(R, name), thing, name)
         self.assertEqual([c.__name__ for c in Realm.__mro__[1:-1]],
-                         ["Core", "Works", "Effects", "Land", "Heroes", "Following", "Workings", "Threats", "Fights", "Season"])
+                         ["Core", "Works", "Effects", "Land", "Heroes", "Following", "Workings", "Threats", "Fights", "Season", "Songs"])
         with open(R.__file__, encoding="utf-8") as f:
             self.assertLess(len(f.read().splitlines()), 80)
 

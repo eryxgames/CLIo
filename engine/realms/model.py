@@ -13,9 +13,10 @@ from .workings import Workings
 from .threats import Threats
 from .fights import Fights
 from .season import Season
+from .songs import Songs
 
 
-class Realm(Core, Works, Effects, Land, Heroes, Following, Workings, Threats, Fights, Season):
+class Realm(Core, Works, Effects, Land, Heroes, Following, Workings, Threats, Fights, Season, Songs):
     """One realm: its rules (``spec``, never changed) and its state (a plain dict, saved with the game)."""
 
 

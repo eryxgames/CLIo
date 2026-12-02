@@ -42,6 +42,7 @@ class Threats:
             for hid in band:
                 if hid in s["heroes"]:
                     self.record(hid, "Stopped %s at %s" % (self.label(tid).lower(), self.label(sid)))
+                    self.tally(hid, "won")
                     self.train(hid, t.get("trains", "might"), news)
                     self.deed(hid, news)
             s.setdefault("fought", []).append([tid, 1])
@@ -55,6 +56,7 @@ class Threats:
         finally:
             self._band = None
         for hid in band:
+            self.tally(hid, "beaten")
             if "deadly" in t:
                 self._band = [hid]
                 try:

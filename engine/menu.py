@@ -161,6 +161,7 @@ class Menu:
         self.hub = str(d.get("hub") or "")               # the word in the middle of a wheel (what is done there)
         self.items = [x if isinstance(x, Item) else Item(x) for x in (items if items is not None else d.get("items") or [])]
         self.test, self.on_change, self.cancel = test, on_change, cancel
+        self.left_closes = bool(d.get("left_closes"))    # Left on the first page leaves the menu, as Esc does
         self.plain = False                               # tabs as a list of pages (the lines look)
         self.stack = [self]
         self.tab = 0
@@ -482,7 +483,7 @@ class Menu:
                 self.turn(d)
             elif d > 0 and cur is not None and cur.kind == "go":
                 self.act()
-            elif d < 0 and len(self.stack) > 1:
+            elif d < 0 and (len(self.stack) > 1 or self.left_closes):
                 self.back()
         elif find:
             if k == "backspace":

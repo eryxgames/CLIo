@@ -88,7 +88,8 @@ class Core:
         return {"at": at, "path": [], "left": 0, "task": None, "work": 0, "deeds": 0, "hurt": 0,
                 "mount": h.get("mount") if h.get("mount") in self.mounts else None,
                 "gear": h.get("gear") if h.get("gear") in self.gear else None,
-                "knows": [w for w in as_list(h.get("knows")) if w in self.workings]}
+                "knows": [w for w in as_list(h.get("knows")) if w in self.workings],
+                "since": int(getattr(self, "state", None) and self.state.get("turn", 0) or 0)}
 
     def clone(self, blind=0):
         """A copy to try things on. ``blind`` (1, 2...): its luck is not the luck that is coming."""

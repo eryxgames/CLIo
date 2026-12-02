@@ -80,6 +80,7 @@ class Following:
                 h["hands"] -= 1
                 if not h["hands"]:
                     h.pop("hands")
+                self.tally(hid, "bled")
                 s["people"] = max(0, s["people"] - 1)
                 news.append((self.fill(f.get("lost_text") or "One of those who followed %s does not come home."
                                        % self.hero_name(hid)), "combat"))

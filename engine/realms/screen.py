@@ -131,6 +131,7 @@ def menu_over(ui, realm, m):
     what was under them is there again after - and the usual way anywhere else. Returns what was chosen."""
     from .. import menu as menus
     term = ui.term
+    m.left_closes = m.cancel                             # Left on the first page is out of it (not on a value: it changes it)
     if not (menus.able(ui) and term.pinned and term.pin_n > 1):
         return menus.show(ui, m)
     from ..frame import Screen

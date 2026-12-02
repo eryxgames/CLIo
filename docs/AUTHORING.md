@@ -3726,6 +3726,15 @@ formula read with him as the one acting; `if` likewise, with `if_text`) is how m
 They are people still - they eat - and they work at nothing. When he is hurt, `risk` is the
 chance one of them is lost (`lost_text`). `following` reads how many follow, all told.
 
+**Songs.** `"songs": [{"if": "fell and won >= 2", "say": "{Who} stood in the road..."}, ...,
+{"say": "{Who} was there."}]`: when the realm ends, won or lost, every hero it had gets the first
+line that holds of him, the living and then the fallen (kept as they were when they fell), under
+the heading `songs_name`. Put the rare and the grand first and end with a line that has no `if`.
+An `if` reads the realm, the hero's strengths and `level`, and his count: `deeds`, `fell`,
+`served` (seasons), `tasks`, `failed`, `won`, `beaten`, `hurts`, `bled` (followers lost),
+`taught`, `workings`, `learned`, `spears`, `named`, `mounted`, `armed`, and `stood` (the realm
+was won). `"of": "sen"` keeps a line for one hero. `songs` at the prompt says them as they stand.
+
 **A stable.** The effect `{"stable": {"strider": 1}}` puts a mount at the hold for whoever
 wants one: `give strider ilka` (his own goes back). `stable_<mount>` reads how many wait.
 

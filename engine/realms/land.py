@@ -184,6 +184,7 @@ class Land:
                 self.do(task.get("do"), news)
                 if hid in s["heroes"]:
                     self.record(hid, "%s, %s" % (str(task.get("name") or tid), self.label(sid)))
+                    self.tally(hid, "tasks")
                     self.train(hid, task.get("trains"), news)
                     self.deed(hid, news)
                 self._band = None
@@ -192,6 +193,7 @@ class Land:
                 news.append((self.fill(task.get("fail_say") or "%s comes away from %s with nothing."
                                        % (name, self.label(sid))), "warning"))
                 self.do(task.get("fail"), news)
+                self.tally(hid, "failed")
                 if "deadly" in task and hid in s["heroes"] and \
                         self.roll("deadly", hid, sid, tid, s["turn"]) < self.f(task["deadly"])(self.env()):
                     self.fall(hid, news, task.get("fall_text"))

@@ -72,6 +72,7 @@ class Workings:
         news = []
         if had[wid] >= need:
             self.learn(pupil, wid, news, w.get("taught_say"))
+            self.tally(hid, "taught")
             self.record(hid, "Taught %s: %s" % (self.hero_name(pupil), self.label(wid)))
             return True, " ".join(x for x, _ in news)
         return True, "%s sits with %s over %s: %d of %d seasons." % (
@@ -132,6 +133,7 @@ class Workings:
                 if w.get("lasts"):
                     s.setdefault("lasting", {})[wid] = s["turn"] + max(1, int(self.f(w["lasts"])(e) + 1e-9))
                 self.do(w.get("do"), news)
+                self.tally(hid, "workings")
                 self.train(hid, w.get("trains"), news)
                 if w.get("deed") and hid in s["heroes"]:
                     self.record(hid, str(w.get("name") or wid))

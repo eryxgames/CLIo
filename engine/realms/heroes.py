@@ -93,6 +93,7 @@ class Heroes:
             news.append((self.fill(text or self.heroes[hid].get("fall_text") or "%s does not come back." % name), "combat"))
         finally:
             self._band = band
+        self.keep(hid)
         del s["heroes"][hid]
         s.setdefault("fallen", []).append(hid)
 
@@ -177,4 +178,5 @@ class Heroes:
     def hurt(self, hid, seasons):
         """A hero is carried home to mend."""
         h = self.state["heroes"][hid]
+        self.tally(hid, "hurts")
         h.update(at=self.hold or h["at"], path=[], left=0, task=None, work=0, hurt=max(1, seasons))

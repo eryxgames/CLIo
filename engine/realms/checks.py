@@ -6,6 +6,7 @@ from ..ui import NAMED
 from .base import MOVES, RESERVED, RISES, TONES, TOP, as_list, name_of
 from .model import Realm
 from .screen import named_layout
+from .songs import SONG_NAMES
 
 
 EFFECTS = ("say", "role", "stock", "people", "work", "set", "clear", "threat", "random", "game", "win", "lose",
@@ -14,7 +15,8 @@ EFFECTS = ("say", "role", "stock", "people", "work", "set", "clear", "threat", "
 
 class Check:
     """One realm looked over: what is wrong with it, said in order, a part at a time (``PARTS``)."""
-    PARTS = ("stores", "works", "events", "threats", "land", "arts", "heroes", "names", "aims", "fights", "endings")
+    PARTS = ("stores", "works", "events", "threats", "land", "arts", "heroes", "names", "aims", "fights", "endings",
+             "songs")
 
     def __init__(self, data, rid, spec):
         self.data, self.rid, self.spec, self.out = data, rid, spec, []
@@ -453,6 +455,34 @@ class Check:
                     read("%s %s" % (what, key), end[key])
         if not r.length and spec.get("win_if") is None and spec.get("fail_if") is None:
             out.append("%s: it never ends: give the calendar a length, or a win_if or fail_if" % where)
+
+
+    def songs(self):
+        """What is sung of the heroes at the end."""
+        out, where, r, spec = self.out, self.where, self.r, self.spec
+        if spec.get("songs") is None:
+            return
+        if not isinstance(spec["songs"], list):
+            out.append("%s: songs should be a list of lines: each an if and a say" % where)
+            return
+        known = self.known
+        self.known = known | set(SONG_NAMES)
+        try:
+            for n, line in enumerate(spec["songs"]):
+                what = "song %d" % (n + 1)
+                if not isinstance(line, dict) or not str(line.get("say") or "").strip():
+                    out.append("%s: %s should be an object with something to say" % (where, what))
+                    continue
+                if "if" in line:
+                    self.read(what + " if", line["if"])
+                for hid in as_list(line.get("of")):
+                    if hid not in r.heroes:
+                        out.append("%s: %s is of '%s', who is not in heroes" % (where, what, hid))
+            if spec["songs"] and all(isinstance(x, dict) and ("if" in x or "of" in x) for x in spec["songs"]):
+                out.append("%s: songs: every line has an if or an of; give a last one without, for the hero no other fits"
+                           % where)
+        finally:
+            self.known = known
 
 
 def problems(data):

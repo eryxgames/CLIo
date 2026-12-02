@@ -12,6 +12,9 @@ Notable changes to CLIo. Versions follow [semantic versioning](https://semver.or
   `cli` around it and `base` for what they share. Nothing a game or a caller sees has changed:
   every name is still in `engine.realm`, and `python -m engine.realm GAME` runs as before. A
   number a part reads for itself (`GROUP`, `LUCKS`) is changed in that part.
+- `--check` looks a realm over a part at a time: `Check` in `engine/realms/checks.py`, one
+  method for each of `Check.PARTS` (stores, works, events, threats, land, arts, heroes, names,
+  aims, fights, endings). `problems(data)` says what it said, in the same order.
 
 ### Added
 

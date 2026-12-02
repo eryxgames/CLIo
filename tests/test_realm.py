@@ -1282,13 +1282,37 @@ class PartsTests(unittest.TestCase):
             self.assertEqual((part, done.returncode, done.stderr), (part, 0, ""))
             mod = importlib.import_module("engine.realms." + part)
             self.assertTrue((mod.__doc__ or "").strip(), part)
-            self.assertLess(len(open(mod.__file__, encoding="utf-8").read().splitlines()), 600, part)
+            with open(mod.__file__, encoding="utf-8") as f:
+                self.assertLess(len(f.read().splitlines()), 600, part)
             for name, thing in vars(mod).items():                            # and everything a part makes is in engine.realm
                 if not name.startswith("_") and getattr(thing, "__module__", "") == mod.__name__:
                     self.assertIs(getattr(R, name), thing, name)
         self.assertEqual([c.__name__ for c in Realm.__mro__[1:-1]],
                          ["Core", "Works", "Effects", "Land", "Heroes", "Following", "Workings", "Threats", "Fights", "Season"])
-        self.assertLess(len(open(R.__file__, encoding="utf-8").read().splitlines()), 80)
+        with open(R.__file__, encoding="utf-8") as f:
+            self.assertLess(len(f.read().splitlines()), 80)
+
+
+    def test_a_realm_is_checked_a_part_at_a_time(self):
+        self.assertEqual(R.problems(Data({"hold": HOLD})), R.Check(Data({"hold": HOLD}), "hold", HOLD).all())
+        self.assertEqual(R.Check(Data({}), "x", []).all(), ["realm 'x' should be an object"])
+        bad = dict(copy.deepcopy(HOLD), win_if="luck > 1", endings="none")
+        bad["stocks"]["wood"] = {"start": 1, "max": "wit"}
+        whole_ = R.problems(Data({"hold": bad}))
+        said = {}
+        for part in R.Check.PARTS:                                           # each part says its own, and only that
+            c = R.Check(Data({"hold": bad}), "hold", bad)
+            self.assertTrue(c.start())
+            before = len(c.out)
+            getattr(c, part)()
+            said[part] = c.out[before:]
+        c = R.Check(Data({"hold": bad}), "hold", bad)
+        c.start()
+        self.assertEqual(c.out + sum((said[p] for p in R.Check.PARTS), []), whole_)
+        self.assertIn("wit", " ".join(said["stores"]))
+        self.assertIn("luck", " ".join(said["aims"]))
+        self.assertIn("endings", " ".join(said["endings"]))
+        self.assertEqual([p for p in R.Check.PARTS if said[p]], ["stores", "aims", "endings"])
 
 
 class LikeAndEndingsTests(unittest.TestCase):

@@ -12,18 +12,31 @@ EFFECTS = ("say", "role", "stock", "people", "work", "set", "clear", "threat", "
            "if", "then", "else", "hero", "mount", "rise", "fall", "gear", "weaken", "lair", "teach", "stable")
 
 
-def problems(data):
-    out = []
-    realms = getattr(data, "realms", None) or {}
-    for rid, spec in realms.items():
-        where = "realm '%s'" % rid
+class Check:
+    """One realm looked over: what is wrong with it, said in order, a part at a time (``PARTS``)."""
+    PARTS = ("stores", "works", "events", "threats", "land", "arts", "heroes", "names", "aims", "fights", "endings")
+
+    def __init__(self, data, rid, spec):
+        self.data, self.rid, self.spec, self.out = data, rid, spec, []
+        self.where = "realm '%s'" % rid
+        self.r = self.known = None
+        self.called = set()                              # occasions of the realm's own: {"rise": "name"}
+
+    def all(self):
+        if self.start():
+            for part in self.PARTS:
+                getattr(self, part)()
+        return self.out
+
+    def start(self):
+        """The realm made, the names its formulas can read; what is wrong with it as a whole."""
+        out, where, spec, data, called = self.out, self.where, self.spec, self.data, self.called
         if not isinstance(spec, dict):
             out.append("%s should be an object" % where)
-            continue
+            return False
         if "like" in spec:
             out.append("%s: is like '%s', which is no other realm (or is like it in a circle)" % (where, spec["like"]))
-        r = Realm(spec, rid)
-        called = set()                                   # occasions of the realm's own: {"rise": "name"}
+        r = self.r = Realm(spec, self.rid)
 
         def gather(node):
             if isinstance(node, dict):
@@ -54,8 +67,8 @@ def problems(data):
             out.append("%s: calendar seasons should be a list of names" % where)
         if spec.get("tides") and not r.levels:
             out.append("%s: tides need levels (a list of names)" % where)
-        names = r.names()
-        taken = {}
+        names = self.known = r.names()
+        taken = self.taken = {}
         for group, keys in (("a stock", r.stocks), ("a work", r.works), ("a value", r.values),
                             ("a season", [name_of(x) for x in r.seasons]), ("a tide", [name_of(x) for x in r.levels]),
                             ("a word of the engine's", RESERVED),
@@ -64,98 +77,105 @@ def problems(data):
                 if k in taken and taken[k] != group:
                     out.append("%s: '%s' is both %s and %s" % (where, k, taken[k], group))
                 taken[k] = group
+        return True
 
-        def read(what, text):
-            if text is None:
-                return
-            if isinstance(text, bool) or not isinstance(text, (str, int, float)):
-                out.append("%s: %s should be a number or a formula" % (where, what))
-                return
-            try:
-                f = formula(text)
-            except FormulaError as e:
-                out.append("%s: %s: %s" % (where, what, e))
-                return
-            unknown = sorted(getattr(f, "names", set()) - names)
-            if unknown:
-                out.append("%s: %s reads %s, which nothing gives" % (where, what, ", ".join(unknown)))
+    def read(self, what, text):
+        out, where, names = self.out, self.where, self.known
+        if text is None:
+            return
+        if isinstance(text, bool) or not isinstance(text, (str, int, float)):
+            out.append("%s: %s should be a number or a formula" % (where, what))
+            return
+        try:
+            f = formula(text)
+        except FormulaError as e:
+            out.append("%s: %s: %s" % (where, what, e))
+            return
+        unknown = sorted(getattr(f, "names", set()) - names)
+        if unknown:
+            out.append("%s: %s reads %s, which nothing gives" % (where, what, ", ".join(unknown)))
 
-        def amounts(what, table, known, kind="stock"):
-            if table is None:
-                return
-            if not isinstance(table, dict):
-                out.append("%s: %s should be an object of %ss and amounts" % (where, what, kind))
-                return
-            for k, v in table.items():
-                if k not in known:
-                    out.append("%s: %s names '%s', which is not a %s" % (where, what, k, kind))
-                read("%s %s" % (what, k), v)
+    def amounts(self, what, table, known, kind="stock"):
+        out, where, read = self.out, self.where, self.read
+        if table is None:
+            return
+        if not isinstance(table, dict):
+            out.append("%s: %s should be an object of %ss and amounts" % (where, what, kind))
+            return
+        for k, v in table.items():
+            if k not in known:
+                out.append("%s: %s names '%s', which is not a %s" % (where, what, k, kind))
+            read("%s %s" % (what, k), v)
 
-        def effects(what, effs):
-            for eff in as_list(effs):
-                if not isinstance(eff, dict):
-                    out.append("%s: %s: an effect should be an object" % (where, what))
-                    continue
-                for k in eff:
-                    if k not in EFFECTS:
-                        out.append("%s: %s: unknown effect '%s'" % (where, what, k))
-                amounts(what + " stock", eff.get("stock"), r.stocks)
-                amounts(what + " work", eff.get("work"), r.works, "work")
-                amounts(what + " stable", eff.get("stable"), r.mounts, "mount")
-                if "teach" in eff:
-                    val = eff["teach"]
-                    for hid, wids in (val.items() if isinstance(val, dict) else [("who", val)]):
-                        if hid != "who" and hid not in r.heroes:
-                            out.append("%s: %s teaches '%s', who is not in heroes" % (where, what, hid))
-                        for wid in as_list(wids):
-                            if wid not in r.workings or not r.workings[wid].get("learned"):
-                                out.append("%s: %s teaches '%s', which is not a working that is learned" % (where, what, wid))
-                if "people" in eff:
-                    read(what + " people", eff["people"])
-                if "if" in eff:
-                    read(what + " if", eff["if"])
-                for tid in as_list(eff.get("threat")):
+    def effects(self, what, effs):
+        out, where, r, read, amounts, effects = self.out, self.where, self.r, self.read, self.amounts, self.effects
+        for eff in as_list(effs):
+            if not isinstance(eff, dict):
+                out.append("%s: %s: an effect should be an object" % (where, what))
+                continue
+            for k in eff:
+                if k not in EFFECTS:
+                    out.append("%s: %s: unknown effect '%s'" % (where, what, k))
+            amounts(what + " stock", eff.get("stock"), r.stocks)
+            amounts(what + " work", eff.get("work"), r.works, "work")
+            amounts(what + " stable", eff.get("stable"), r.mounts, "mount")
+            if "teach" in eff:
+                val = eff["teach"]
+                for hid, wids in (val.items() if isinstance(val, dict) else [("who", val)]):
+                    if hid != "who" and hid not in r.heroes:
+                        out.append("%s: %s teaches '%s', who is not in heroes" % (where, what, hid))
+                    for wid in as_list(wids):
+                        if wid not in r.workings or not r.workings[wid].get("learned"):
+                            out.append("%s: %s teaches '%s', which is not a working that is learned" % (where, what, wid))
+            if "people" in eff:
+                read(what + " people", eff["people"])
+            if "if" in eff:
+                read(what + " if", eff["if"])
+            for tid in as_list(eff.get("threat")):
+                if tid not in r.threats:
+                    out.append("%s: %s calls the threat '%s', which there is none of" % (where, what, tid))
+            for hid in as_list(eff.get("hero")):
+                if hid not in r.heroes:
+                    out.append("%s: %s brings the hero '%s', who is not in heroes" % (where, what, hid))
+            if "gear" in eff:
+                if not isinstance(eff["gear"], dict):
+                    out.append("%s: %s gear should be an object: gear and how many" % (where, what))
+                else:
+                    for gid, n in eff["gear"].items():
+                        if gid not in r.gear:
+                            out.append("%s: %s gives the gear '%s', which is not in gear" % (where, what, gid))
+                        read("%s gear %s" % (what, gid), n)
+            if "weaken" in eff:
+                val = eff["weaken"]
+                read(what + " weaken", val.get("by", 0) if isinstance(val, dict) else val)
+                for tid in as_list(val.get("threat")) if isinstance(val, dict) else ():
                     if tid not in r.threats:
-                        out.append("%s: %s calls the threat '%s', which there is none of" % (where, what, tid))
-                for hid in as_list(eff.get("hero")):
-                    if hid not in r.heroes:
-                        out.append("%s: %s brings the hero '%s', who is not in heroes" % (where, what, hid))
-                if "gear" in eff:
-                    if not isinstance(eff["gear"], dict):
-                        out.append("%s: %s gear should be an object: gear and how many" % (where, what))
-                    else:
-                        for gid, n in eff["gear"].items():
-                            if gid not in r.gear:
-                                out.append("%s: %s gives the gear '%s', which is not in gear" % (where, what, gid))
-                            read("%s gear %s" % (what, gid), n)
-                if "weaken" in eff:
-                    val = eff["weaken"]
-                    read(what + " weaken", val.get("by", 0) if isinstance(val, dict) else val)
-                    for tid in as_list(val.get("threat")) if isinstance(val, dict) else ():
-                        if tid not in r.threats:
-                            out.append("%s: %s weakens the threat '%s', which there is none of" % (where, what, tid))
-                if "lair" in eff:
-                    if not isinstance(eff["lair"], dict):
-                        out.append("%s: %s lair should be an object: a site and how much" % (where, what))
-                    else:
-                        for sid, n in eff["lair"].items():
-                            if not isinstance(r.sites.get(sid, {}).get("lair"), dict):
-                                out.append("%s: %s changes the lair at '%s', where there is none" % (where, what, sid))
-                            read("%s lair %s" % (what, sid), n)
-                if "mount" in eff:
-                    if not isinstance(eff["mount"], dict):
-                        out.append("%s: %s mount should be an object: a hero (or \"who\") and a mount" % (where, what))
-                    else:
-                        for hid, mount in eff["mount"].items():
-                            if hid != "who" and hid not in r.heroes:
-                                out.append("%s: %s mounts '%s', who is not in heroes" % (where, what, hid))
-                            if mount and mount not in r.mounts:
-                                out.append("%s: %s gives the mount '%s', which is not in mounts" % (where, what, mount))
-                for k in ("then", "else"):
-                    effects(what, eff.get(k))
-                for branch in as_list(eff.get("random")):
-                    effects(what, branch)
+                        out.append("%s: %s weakens the threat '%s', which there is none of" % (where, what, tid))
+            if "lair" in eff:
+                if not isinstance(eff["lair"], dict):
+                    out.append("%s: %s lair should be an object: a site and how much" % (where, what))
+                else:
+                    for sid, n in eff["lair"].items():
+                        if not isinstance(r.sites.get(sid, {}).get("lair"), dict):
+                            out.append("%s: %s changes the lair at '%s', where there is none" % (where, what, sid))
+                        read("%s lair %s" % (what, sid), n)
+            if "mount" in eff:
+                if not isinstance(eff["mount"], dict):
+                    out.append("%s: %s mount should be an object: a hero (or \"who\") and a mount" % (where, what))
+                else:
+                    for hid, mount in eff["mount"].items():
+                        if hid != "who" and hid not in r.heroes:
+                            out.append("%s: %s mounts '%s', who is not in heroes" % (where, what, hid))
+                        if mount and mount not in r.mounts:
+                            out.append("%s: %s gives the mount '%s', which is not in mounts" % (where, what, mount))
+            for k in ("then", "else"):
+                effects(what, eff.get(k))
+            for branch in as_list(eff.get("random")):
+                effects(what, branch)
 
+    def stores(self):
+        """Stocks, values, tides and the people."""
+        r, read, amounts = self.r, self.read, self.amounts
         for k, sp in r.stocks.items():
             for key in ("start", "min", "max", "rate", "warn"):
                 if key in sp:
@@ -168,6 +188,11 @@ def problems(data):
             if key in r.folk:
                 read("people %s" % key, r.folk[key])
         amounts("people eats", r.folk.get("eats"), r.stocks)
+
+    def works(self):
+        """Works."""
+        out, where, r, spec = self.out, self.where, self.r, self.spec
+        read, amounts, effects = self.read, self.amounts, self.effects
         for k, w in (spec.get("works") or {}).items():
             what = "work '%s'" % k
             if not isinstance(w, dict):
@@ -181,6 +206,10 @@ def problems(data):
             if w.get("yields") and not w.get("hands"):
                 out.append("%s: %s yields by the hand, and takes no hands" % (where, what))
             effects(what + " on_built", w.get("on_built"))
+
+    def events(self):
+        """Events."""
+        out, where, spec, read, effects = self.out, self.where, self.spec, self.read, self.effects
         seen = set()
         for i, ev in enumerate(as_list(spec.get("events"))):
             what = "event '%s'" % (ev.get("id", i) if isinstance(ev, dict) else i)
@@ -201,6 +230,10 @@ def problems(data):
                 if "if" in ch:
                     read(what + " choice if", ch["if"])
                 effects(what + " choice", ch.get("do"))
+
+    def threats(self):
+        """Threats."""
+        out, where, r, spec, read, effects = self.out, self.where, self.r, self.spec, self.read, self.effects
         for k, t in (spec.get("threats") or {}).items():
             what = "threat '%s'" % k
             if not isinstance(t, dict):
@@ -223,6 +256,11 @@ def problems(data):
             if t.get("holds") and t.get("to") in (None, r.hold):
                 out.append("%s: %s holds what it reaches, so it needs a site to go to (\"to\") that is not the hold"
                            % (where, what))
+
+    def land(self):
+        """Sites, roads, lairs and tasks."""
+        out, where, r, spec = self.out, self.where, self.r, self.spec
+        read, effects, taken = self.read, self.effects, self.taken
         if spec.get("sites") is not None and not isinstance(spec["sites"], dict):
             out.append("%s: sites should be an object of sites" % where)
         if r.sites and sum(1 for v in r.sites.values() if v.get("hold")) != 1:
@@ -271,6 +309,11 @@ def problems(data):
                         read("%s task '%s' %s" % (what, tid, key), task[key])
                 effects("%s task '%s'" % (what, tid), task.get("do"))
                 effects("%s task '%s' fail" % (what, tid), task.get("fail"))
+
+    def arts(self):
+        """Gear, mounts, a following, workings."""
+        out, where, r, spec = self.out, self.where, self.r, self.spec
+        read, effects, taken = self.read, self.effects, self.taken
         for group, table in (("gear", r.gear), ("a working", r.workings)):
             for k in table:
                 if k in taken or k in r.sites or k in r.heroes or (table is r.workings and k in r.gear):
@@ -308,6 +351,10 @@ def problems(data):
                 read("%s cost %s" % (what, k), n)
             effects(what, w.get("do"))
             effects(what + " fail", w.get("fail"))
+
+    def heroes(self):
+        """Heroes and how they rise."""
+        out, where, r, read, effects, called = self.out, self.where, self.r, self.read, self.effects, self.called
         for hid, h in r.heroes.items():
             if h.get("gear") and h["gear"] not in r.gear:
                 out.append("%s: hero '%s' carries '%s', which is not in gear" % (where, hid, h["gear"]))
@@ -348,6 +395,10 @@ def problems(data):
             if "named_at" in h and (isinstance(h["named_at"], bool) or not isinstance(h["named_at"], int)
                                     or not 2 <= h["named_at"] <= TOP):
                 out.append("%s: hero '%s' named_at should be a level from 2 to %d" % (where, hid, TOP))
+
+    def names(self):
+        """Words, names said by id, mounts' grounds."""
+        out, where, r, spec = self.out, self.where, self.r, self.spec
         if spec.get("words") is not None and not isinstance(spec["words"], dict):
             out.append("%s: words should be an object of ids and names" % where)
         import json
@@ -359,9 +410,17 @@ def problems(data):
             for g in as_list(mount.get("ground")):
                 if g not in grounds:
                     out.append("%s: mount '%s' knows the ground '%s', which no road has" % (where, mid, g))
+
+    def aims(self):
+        """How it is won, lost and scored."""
+        spec, read = self.spec, self.read
         for key in ("win_if", "fail_if", "score"):
             if spec.get(key) is not None:
                 read(key, spec[key])
+
+    def fights(self):
+        """A fight played out."""
+        out, where, r, spec, read = self.out, self.where, self.r, self.spec, self.read
         sk = spec.get("skirmish")
         if sk is not None and not isinstance(sk, (dict, bool)):
             out.append("%s: skirmish should be true, or an object (rounds, moves, stands, art)" % where)
@@ -373,6 +432,10 @@ def problems(data):
             for k in (t.get("moves") if isinstance(t.get("moves"), dict) else {}):
                 if k not in MOVES:
                     out.append("%s: threat '%s' moves '%s', which is none of %s" % (where, tid, k, ", ".join(MOVES)))
+
+    def endings(self):
+        """Endings, and a realm with no end."""
+        out, where, r, spec, read = self.out, self.where, self.r, self.spec, self.read
         if spec.get("endings") is not None and not isinstance(spec["endings"], list):
             out.append("%s: endings should be a list of endings" % where)
         seen_ends = set()
@@ -390,6 +453,14 @@ def problems(data):
                     read("%s %s" % (what, key), end[key])
         if not r.length and spec.get("win_if") is None and spec.get("fail_if") is None:
             out.append("%s: it never ends: give the calendar a length, or a win_if or fail_if" % where)
+
+
+def problems(data):
+    """What is wrong with a game's realms, in words an author can act on."""
+    out = []
+    realms = getattr(data, "realms", None) or {}
+    for rid, spec in realms.items():
+        out += Check(data, rid, spec).all()
     for sid, sc in (getattr(data, "scenes", None) or {}).items():
         if sc.get("realm") and sc["realm"] not in realms:
             out.append("scene '%s': unknown realm '%s'" % (sid, sc["realm"]))

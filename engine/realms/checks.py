@@ -7,6 +7,7 @@ from .base import MOVES, RESERVED, RISES, TONES, TOP, as_list, name_of
 from .model import Realm
 from .screen import named_layout
 from .songs import SONG_NAMES
+from .battle import BATTLE
 
 
 EFFECTS = ("say", "role", "stock", "people", "work", "set", "clear", "threat", "random", "game", "win", "lose",
@@ -16,7 +17,7 @@ EFFECTS = ("say", "role", "stock", "people", "work", "set", "clear", "threat", "
 class Check:
     """One realm looked over: what is wrong with it, said in order, a part at a time (``PARTS``)."""
     PARTS = ("stores", "works", "events", "threats", "land", "arts", "heroes", "names", "aims", "fights", "endings",
-             "songs")
+             "songs", "battle")
 
     def __init__(self, data, rid, spec):
         self.data, self.rid, self.spec, self.out = data, rid, spec, []
@@ -483,6 +484,39 @@ class Check:
                            % where)
         finally:
             self.known = known
+
+
+    def battle(self):
+        """A fight on a field."""
+        out, where, spec = self.out, self.where, self.spec
+        bt = spec.get("battle")
+        if bt is None or bt is True:
+            return
+        if not isinstance(bt, dict):
+            out.append("%s: battle should be an object (lanes, rounds, reserve, captain, scout...) or true" % where)
+            return
+        for key in ("lanes", "lanes_away"):
+            lanes = bt.get(key)
+            if lanes is not None and (not isinstance(lanes, (dict, list)) or len(lanes) < 2):
+                out.append("%s: battle %s should be two lanes or more: a list of names, or ids and names" % (where, key))
+        for key in ("captain", "scout"):
+            if key in bt:
+                self.read("battle %s" % key, bt[key])
+        for key in ("reserve", "mass", "cut", "breach", "attrition", "margin", "weight"):
+            v = bt.get(key)
+            if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 1):
+                out.append("%s: battle %s should be a part of the whole: a number from 0 to 1" % (where, key))
+        if "rounds" in bt and (isinstance(bt["rounds"], bool) or not isinstance(bt["rounds"], int) or not 1 <= bt["rounds"] <= 6):
+            out.append("%s: battle rounds should be a number from 1 to 6" % where)
+        if isinstance(bt.get("art"), dict) and "if" in bt["art"]:
+            self.read("battle art if", bt["art"]["if"])
+        for k in (bt.get("moves") or {}) if isinstance(bt.get("moves"), dict) else ():
+            if k not in MOVES:
+                out.append("%s: battle moves names '%s': the moves are %s" % (where, k, ", ".join(MOVES)))
+        for k in bt:
+            if k not in BATTLE and k not in ("lanes", "lanes_away", "art", "moves", "lead", "leave", "reserve_name",
+                                             "line_name"):
+                out.append("%s: battle: unknown key '%s'" % (where, k))
 
 
 def problems(data):

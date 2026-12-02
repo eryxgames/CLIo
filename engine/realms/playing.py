@@ -1,11 +1,12 @@
 """A realm at the prompt: orders typed or chosen, seasons ended, fights led."""
 from __future__ import annotations
 
-from .base import ARRANGE, HELP, HERO_HELP, MOVES, number
+from .base import ARRANGE, EDGE, HELP, HERO_HELP, MOVES, number
 from .model import Realm
 from .steward import answer, tend
 from .telling import hero_lines, map_lines, sheet_lines, song_lines, working_lines, works_lines
 from .screen import VIEWS, keep_screen, menu_over, show, tell, view_of
+from .field import lead
 from .ordermenu import hands_menu, orders_menu, work_items, works_rows
 
 
@@ -84,7 +85,8 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None):
             return 0
         report(news)
         del news[:]
-        sk, t = r.skirmish(), r.threats[coming["id"]]
+        sk, t = r.skirmish() or r.battle(), r.threats[coming["id"]]
+        moves = moves[:sk["rounds"]]
         who = r.band_name(band) if band else r.label(r.hold) if r.hold else str(r.spec.get("name") or "The hold")
         where = "" if not band else " at %s" % r.label(sid)
         say("{combat}%s{/}%s: strength %d, against %s %s." % (r.label(coming["id"]), where, coming["strength"],
@@ -94,6 +96,14 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None):
         habit = str(t.get("habit") or ("Mostly it %s." % sk["moves"][most]["habit"] if most else ""))
         if habit:
             say(habit, "hint")
+        field = r.battle() if not (s.get("fights") == "stands" and r.skirmish()) else None
+        if field:                                        # fought on a field: lanes, a reserve, captains
+            if ask([field["lead"] or "Lead it: the field, round by round", field["leave"] or "Leave it to them"]) == 1:
+                return 0
+            worth = lead(ui, r, r.battle_open(coming, sid, band, defence), say, ask)
+            say("%s." % ("The day leans your way" if worth > 0 else "The day leans their way" if worth < 0
+                         else "It hangs even"), "hint")
+            return worth / EDGE
         if ask([str(sk.get("lead") or "Lead it: a stand each round"), str(sk.get("leave") or "Leave it to them")]) == 1:
             return 0
         left = list(sk["stands"]) + (["art"] if r.can_art(band) else [])
@@ -117,7 +127,7 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None):
         say("%s." % ("The day leans your way" if total > 0 else "The day leans their way" if total < 0 else "It hangs even"),
             "hint")
         return total
-    realm.fighter = fight if realm.skirmish() else None
+    realm.fighter = fight if realm.skirmish() or realm.battle() else None
 
     def namings():                                       # heroes who have earned a name: the player may give it
         for hid, h in s.get("heroes", {}).items():
@@ -394,11 +404,16 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None):
                     after(realm)
             if not s["result"]:
                 show(ui, realm)
-        elif verb in ("fights", "fight") and realm.skirmish():
+        elif verb in ("fights", "fight") and (realm.skirmish() or realm.battle()):
             want = rest[0].lower() if rest else ("play" if s.get("fights") == "auto" else "auto")
-            s["fights"] = "auto" if want in ("auto", "off", "leave") else "play"
-            say("Fights are %s." % ("left to those who fight them" if s["fights"] == "auto"
-                                    else "played out: a stand each round"), "hint")
+            both = realm.skirmish() and realm.battle()       # both ways of fighting: field (the first), or stands
+            s["fights"] = "auto" if want in ("auto", "off", "leave") else \
+                "stands" if both and want in ("stands", "stand", "rounds") else "play"
+            say("Fights are %s.%s" % ("left to those who fight them" if s["fights"] == "auto"
+                                      else "played out: a stand each round" if s["fights"] == "stands" or not realm.battle()
+                                      else "led on the field: lanes, a reserve, captains",
+                                      " ({key}fights field{/}, {key}fights stands{/}, {key}fights auto{/})" if both else ""),
+                "hint")
         elif verb in ("menu", "options", "settings") and menu:
             act = menu("menu" if verb == "menu" else "options")
             if act in ("quit", "load"):

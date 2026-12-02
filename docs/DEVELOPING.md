@@ -102,8 +102,8 @@ engine/
   frame.py  keys.py  the redrawn screen and single keys
   realm.py           realms: strategy by turns (seasons, stocks, works, threats, sites, heroes) - the way in
   realms/            its parts. The Realm is put together in model.py from core, works, effects, land, heroes,
-                     following, workings, threats, fights, season, songs; around it steward, telling, chart, screen,
-                     ordermenu, playing, checks, cli; base.py is what they share
+                     following, workings, threats, fights, season, songs, battle; around it steward, telling, chart,
+                     screen, field, ordermenu, playing, checks, cli; base.py is what they share
   vector.py          vector displays: 3D in lines (wire and hidden-line), dots or strokes, afterglow
   cues.py            cue sheets (Playhead's): what a screen does with the sound, from a file or a song's notes
   menu.py            menus: items and values, looks (bar, tabs, find, line, terminal, cards, ring, wheel, lines), frames
@@ -133,7 +133,7 @@ guide.
 ## Tests
 
 ```
-python -m unittest discover -s tests     # 1264 tests, a few minutes
+python -m unittest discover -s tests     # 1267 tests, a few minutes
 python -m engine.vector                  # the vector display's reel (Ctrl-C ends)
 python -m engine.realm templates/realm 8 # a steward plays the realm starter over eight seeds
 python tests/bot.py 30                   # an automatic player runs the dungeon 30x per class

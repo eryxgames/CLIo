@@ -12,6 +12,17 @@ Notable changes to CLIo. Versions follow [semantic versioning](https://semver.or
   `fell`, `served`, `tasks`, `failed`, `won`, `beaten`, `hurts`, `bled`, `taught`, `workings`,
   `learned`, `spears`, `named`, `mounted`, `armed`, `stood`. `of` keeps a line for one hero. A
   part of its own, `engine/realms/songs.py`.
+- **A fight on a field**: a realm's `"battle"` has fights led over lanes (`lanes`, and
+  `lanes_away` for a fight off at a site). The defence stands along them as a line, with a
+  `reserve` sent to one lane each round; heroes are captains, each adding to the lane he is put
+  in (`captain`); the enemy masses on a lane, feints at one and strikes another (seen through by
+  `scout`), or stands; the realm's art thins one lane once (`cut`). A lane lost is breached, a
+  lane won thins them, and each is worth `weight` to the whole defence. Where keys are read the
+  field is drawn full screen with the choices under it; elsewhere in lines, by numbers. A
+  threat with `"blinds": true` shows nothing of where it comes. `fights field|stands|auto`
+  where a realm has both ways. Parts `engine/realms/battle.py` and `field.py`; a menu over a
+  picture can leave it undimmed and sit low and close (`over(..., dim=None, low=True,
+  roomy=False)`).
 - In a realm's menus Left on the first page leaves the menu, as Esc does (on a value it still
   changes it): a menu's `left_closes`. Where a realm's screen is kept, Enter alone at the prompt
   opens the orders.

@@ -28,7 +28,8 @@ class Fights:
         weights = {k: float(weights.get(k, 0)) for k in MOVES} if isinstance(weights, dict) else {k: 1.0 for k in MOVES}
         total = sum(weights.values()) or 1.0
         out = []
-        for n in range(sk["rounds"] if sk else 0):
+        field = self.battle()
+        for n in range(field["rounds"] if field else sk["rounds"] if sk else 0):
             at, pick = self.roll("move", tid, sid, self.state["turn"], n) * total, "charge"
             for k in MOVES:
                 at -= weights[k]
@@ -67,8 +68,8 @@ class Fights:
         steward, a realm without ``skirmish``), else 1 + a tenth for each round won, less for each lost.
         ``self.fighter(realm, coming, site, band, defence, moves, news)`` plays it and gives the rounds'
         sum (``news``: what the season has said so far, for it to tell first)."""
-        if not self.fighter or not self.skirmish():
+        if not self.fighter or not (self.skirmish() or self.battle()):
             return 1.0
         got = self.fighter(self, coming, sid, band, defence, self.moves_of(coming["id"], sid),
                            news if news is not None else [])
-        return max(0.5, 1.0 + EDGE * float(got or 0))
+        return max(0.5, min(1.5, 1.0 + EDGE * float(got or 0)))

@@ -1322,6 +1322,99 @@ class SongsTests(unittest.TestCase):
         self.assertIn("Ilka the Rider.", flat)
 
 
+class BattleTests(unittest.TestCase):
+    def spec(self):
+        spec = dict(copy.deepcopy(LAND), **copy.deepcopy(LandTests.ARTS))
+        spec["battle"] = {"lanes": {"gate": "the gate", "wall": "the wall", "ditch": "the ditch"},
+                          "lanes_away": ["the road", "the rise"], "art": {"name": "Storm", "if": "voice >= 1"}}
+        spec["heroes"]["sen"]["at"] = "hold"
+        return spec
+
+    def test_a_fight_on_a_field_lanes_a_reserve_captains_and_the_art(self):
+        r = land(**self.spec())
+        self.assertIsNone(land().battle())
+        self.assertEqual((r.battle()["rounds"], list(r.battle()["lanes"]), r.battle()["lanes_away"]),
+                         (3, ["gate", "wall", "ditch"], {"lane1": "the road", "lane2": "the rise"}))
+        b = r.battle_open({"id": "wolves", "strength": 6}, "hold", None, 6.0)
+        self.assertEqual((b["lanes"], b["captains"], b["art"], len(b["moves"])),
+                         (["gate", "wall", "ditch"], {"ilka": "wall", "sen": "ditch"}, True, 3))
+        self.assertAlmostEqual(sum(b["line"].values()) + b["reserve"], 6.0)
+        self.assertAlmostEqual(b["boost"]["ilka"], 0.2)
+        self.assertAlmostEqual(r.battle_stand(b, "wall"), 1.2 * 1.2)
+        self.assertAlmostEqual(r.battle_stand(b, "gate", "gate"), 1.2 + 2.4)
+        plan = r.battle_plan(b)
+        self.assertAlmostEqual(sum(plan["true"].values()), 6.0)
+        self.assertAlmostEqual(sum(plan["seen"].values()), 6.0)
+        self.assertEqual(plan, r.battle_plan(b))                             # the same luck, asked twice
+        at = max(plan["true"], key=lambda k: plan["true"][k])
+        got = r.battle_round(b, at, at)                                      # the reserve and the art where the weight is
+        self.assertEqual((got[at][2], b["round"], b["art"], b["last"]["art"]), (1, 1, False, at))
+        self.assertLess(b["enemy"], 6.0)                                     # a lane won thins them
+        away = r.battle_open({"id": "boars", "strength": 3}, "ford", ["sen"], 2.0)
+        self.assertEqual((away["lanes"], away["captains"], away["names"]["lane2"]), (["lane1", "lane2"], {"sen": "lane2"}, "the rise"))
+        weak = r.battle_open({"id": "wolves", "strength": 30}, "hold", None, 3.0)
+        while not r.battle_over(weak):
+            r.battle_round(weak, "gate")
+        self.assertEqual((weak["score"], r.battle_worth(weak)), (-9, -0.45))
+        self.assertLess(weak["line"]["wall"], 3.0 * 0.6 / 3)                 # a lane lost is breached
+        self.assertEqual(r.edge({"id": "wolves", "strength": 6}, "hold", None, 6.0), 1.0)     # nobody leads it: as it was
+        r.fighter = lambda realm, *a: -9 * 0.05 / R.EDGE
+        self.assertAlmostEqual(r.edge({"id": "wolves", "strength": 6}, "hold", None, 6.0), 0.55)
+        self.assertEqual(R.problems(Data({"hold": dict(HOLD, **self.spec())})), [])
+        bad = dict(copy.deepcopy(HOLD), **self.spec())
+        bad["battle"] = {"lanes": ["one"], "captain": "rank", "reserve": 2, "rounds": 9, "moves": {"dance": {}}, "luck": 1}
+        text = "\n".join(R.problems(Data({"hold": bad})))
+        for part in ("battle lanes should be two lanes or more", "battle captain reads rank", "battle reserve should be a part",
+                     "battle rounds should be a number from 1 to 6", "battle moves names 'dance'", "battle: unknown key 'luck'"):
+            self.assertIn(part, text)
+
+    def test_the_field_is_drawn_and_the_fight_led_in_lines(self):
+        r = land(**self.spec())
+        b = r.battle_open({"id": "wolves", "strength": 6}, "hold", None, 6.0)
+        plan = r.battle_plan(b)
+        rows = R.field_rows(r, b, 78, 14, plan=plan)
+        self.assertEqual((len(rows), {len(row) for row in rows}), (14, {78}))
+        text = "\n".join(R.field_lines(r, b, plan))
+        for part in ("WOLVES", "ROUND 1 OF 3", "THE GATE", "THE WALL", "THE DITCH", "Ilka", "Sen", "RESERVE 2.4", "Storm: ready"):
+            self.assertIn(part, text)
+        said, answers = [], [0, 1, 4, 0, 0]                               # where each stands; then the reserve (and the art)
+
+        class UI:
+            width = 80
+            term = type("T", (), {"unicode": False, "pinned": False, "is_tty": False, "ansi": False, "inp": None})()
+            menus = None
+        worth = R.lead(UI(), r, b, lambda text, role="default", indent=" ": said.append(text), lambda options: answers.pop(0))
+        self.assertEqual((b["round"], b["captains"], b["log"][0]["art"], b["log"][0]["reserve"], worth),
+                         (3, {"ilka": "gate", "sen": "wall"}, "wall", "wall", r.battle_worth(b)))
+        flat = "\n".join(said)
+        self.assertIn("Where does Ilka stand?", flat)
+        self.assertEqual(flat.count("Round "), 3)
+        self.assertIn("^", flat)                                             # (no Unicode: plain marks)
+        after = "\n".join(R.field_lines(r, b))
+        self.assertTrue("WON" in after or "LOST" in after or "held" in after)
+
+
+    def test_a_fight_on_the_field_at_the_prompt(self):
+        def change(blob):
+            blob["ford"].update(copy.deepcopy(LAND))
+            del blob["ford"]["sites"]["cave"]
+            blob["ford"]["skirmish"] = True
+            blob["ford"]["battle"] = {"lanes_away": ["the bank", "the shallows"], "lead": "Take the field"}
+            blob["ford"]["threats"]["boars"] = dict(LAND["threats"]["boars"], called=False, chance=1, strength=4,
+                                                    moves={"brace": 1}, habit="Boars stand their ground.")
+        folder = PlayTests.game(self, {"realms.json": change})
+        self.assertEqual(GameData(folder).validate(), [])
+        flat = " ".join(Session(folder, ["e", "3", "e", "e", "1", "1", "1", "2", "1", "fights stands", "fights field",
+                                         "fights auto", "quit"], seed=3).run().split())
+        for part in ("Boars at the Ford: strength 4, against 4 Sen.", "1 Take the field", "ROUND 1 OF 3",
+                     "THE BANK", "THE SHALLOWS", "It stands and waits.", "Where does Sen stand?", "1 the bank 2 the shallows",
+                     "1 The reserve to the bank 2 The reserve to the shallows", "Round 1: the bank", "Round 3: the bank",
+                     "Fights are played out: a stand each round. (fights field, fights stands, fights auto)",
+                     "Fights are led on the field: lanes, a reserve, captains.", "Fights are left to those who fight them."):
+            self.assertIn(part, flat)
+        self.assertTrue("The day leans" in flat or "It hangs even" in flat)
+
+
 class MenuKeysTests(unittest.TestCase):
     def test_left_on_the_first_page_leaves_a_realms_menu_but_changes_a_value(self):
         from engine import menu as menus
@@ -1364,7 +1457,7 @@ class PartsTests(unittest.TestCase):
                 if not name.startswith("_") and getattr(thing, "__module__", "") == mod.__name__:
                     self.assertIs(getattr(R, name), thing, name)
         self.assertEqual([c.__name__ for c in Realm.__mro__[1:-1]],
-                         ["Core", "Works", "Effects", "Land", "Heroes", "Following", "Workings", "Threats", "Fights", "Season", "Songs"])
+                         ["Core", "Works", "Effects", "Land", "Heroes", "Following", "Workings", "Threats", "Fights", "Season", "Songs", "Battles"])
         with open(R.__file__, encoding="utf-8") as f:
             self.assertLess(len(f.read().splitlines()), 80)
 

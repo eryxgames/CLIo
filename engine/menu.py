@@ -1830,21 +1830,24 @@ def dimmed(rows, cols, count, by=0.32):
     return out
 
 
-def over(screen, menu, backdrop=None, ui=None, mouse=True, after=""):
+def over(screen, menu, backdrop=None, ui=None, mouse=True, after="", dim=0.32, low=False, roomy=True):
     """The menu in a box over a frame: ``backdrop``, the rows the kind last drew (or a function that
     gives them), goes dark behind it. ``after``: what to write when it is done (a kind's own mouse
-    mode back). On a screen that reads typed lines only, the items are numbered."""
+    mode back). On a screen that reads typed lines only, the items are numbered. ``dim``: how dark the
+    backdrop goes (None: it stays as it is - a picture the menu is about); ``low``: the menu at the foot
+    of the screen, not its middle; ``roomy``: a line between its items (not where there is a picture to
+    leave room for)."""
     term = ui.term if ui is not None else screen.term
     typed = screen.keys is None
     state = {"board": None, "x": 0, "y": 0}
 
     def draw():
         W, H = screen.size()
-        b = board(menu, min(W - 2, 78), H - 3, term, frame_of(ui), numbers=typed, roomy=True)
+        b = board(menu, min(W - 2, 78), H - 3, term, frame_of(ui), numbers=typed, roomy=roomy)
         pal = palette(ui)                                # as the theme is now: a style changed in the menu shows
         behind = backdrop() if callable(backdrop) else backdrop
-        rows = dimmed(behind, W, H - 2)
-        x0, y0 = max(0, (W - b.w) // 2), max(0, (H - 2 - b.h) // 2)
+        rows = dimmed(behind, W, H - 2, by=dim if dim else 1.0)
+        x0, y0 = max(0, (W - b.w) // 2), max(0, (H - 2 - b.h) if low else (H - 2 - b.h) // 2)
         if menu.look_now() in ("line", "terminal", "cards") or (menu.look_now() in ("ring", "wheel") and menu.ringed) or \
                 border(menu.border_now() or frame_of(ui), term).name in ("none", "rule", "corners", "brackets"):
             for yy in range(max(0, y0 - 1), min(len(rows), y0 + b.h + 1)):       # no box of its own: room round it

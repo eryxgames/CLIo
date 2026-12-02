@@ -3735,6 +3735,24 @@ An `if` reads the realm, the hero's strengths and `level`, and his count: `deeds
 `taught`, `workings`, `learned`, `spears`, `named`, `mounted`, `armed`, and `stood` (the realm
 was won). `"of": "sen"` keeps a line for one hero. `songs` at the prompt says them as they stand.
 
+**A fight on a field.** `"battle": {"lanes": {"gate": "the gate", "wall": "the wall", "ditch":
+"the ditch"}}` (or `true`) has a fight the player leads fought over lanes instead of by stands.
+The defence is a line along the lanes and a `reserve` (0.4 of it) that he sends to one lane
+each round. Each hero there - the band, or at the hold those at home - is a captain: put in a
+lane, he adds `captain` to its line (a formula read of him: `"0.15 + 0.05 * level"`). The enemy
+does what its `moves` say: a charge masses `mass` (0.56) of it on one lane; a feint looks like a
+charge at one lane and comes down another, unless `scout` (a formula: a chance) sees through
+it; a brace spreads it evenly. The realm's art (`art`: `name`, `text`, `if`; else the
+skirmish's) takes `cut` (0.4) off one lane, once a fight. A lane is won, lost, or - within
+`margin` (0.1) - held; a lane lost is breached (`breach`, 0.25 of its line, for the rounds to
+come), a lane won thins the enemy (`attrition`, 0.08), and each is worth `weight` (0.05) to the
+whole defence when the fight is settled as fights are. `rounds` (3), `lanes_away` (the lanes'
+names in a fight off at a site), `lead`, `leave`, `reserve_name`. A threat with `"blinds":
+true` shows nothing of where it comes (`blind_text`), only what `scout` sees. Where keys are
+read, the field is the whole screen and the choices are under it; elsewhere it is drawn in
+lines and answered by number. With `skirmish` as well, `fights field` and `fights stands`
+choose between them, and `fights auto` leaves fights to those who fight them.
+
 **A stable.** The effect `{"stable": {"strider": 1}}` puts a mount at the hold for whoever
 wants one: `give strider ilka` (his own goes back). `stable_<mount>` reads how many wait.
 

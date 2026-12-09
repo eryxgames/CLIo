@@ -312,6 +312,8 @@ class Check:
                         read("%s task '%s' %s" % (what, tid, key), task[key])
                 effects("%s task '%s'" % (what, tid), task.get("do"))
                 effects("%s task '%s' fail" % (what, tid), task.get("fail"))
+                if task.get("keeps") and task.get("once", True) is not False:
+                    out.append("%s: %s task '%s' keeps, but is done once: give it \"once\": false" % (where, what, tid))
 
     def arts(self):
         """Gear, mounts, a following, workings."""

@@ -133,12 +133,36 @@ class Land:
             h["left"] = self.leg(h["at"], route[0], hid) if route else 0
         h["task"] = task
         h["work"] = max(1, whole(self.tasks(sid)[task].get("seasons"), 1)) if task and not h["path"] else 0
+        h.pop("keep", None)
+        keeps = bool(task) and self.keeps(sid, task)     # a task he keeps at, season after season, till told otherwise
+        if keeps:
+            h["keep"] = task
         n = self.trip(hid, sid)
         what = " to %s" % str(self.tasks(sid)[task].get("name") or task).lower() if task else ""
+        more = ", and keeps at it" if keeps else ""
         if not n:
-            return True, "%s stays at %s%s." % (self.Hero(hid), self.label(sid), what)
-        return True, "%s goes to %s%s: %d season%s." % (self.Hero(hid), self.label(sid), what, n,
-                                                        "" if n == 1 else "s")
+            return True, "%s stays at %s%s%s." % (self.Hero(hid), self.label(sid), what, more)
+        return True, "%s goes to %s%s: %d season%s%s." % (self.Hero(hid), self.label(sid), what, n,
+                                                          "" if n == 1 else "s", more)
+
+    def keeps(self, sid, tid):
+        """Whether a task is one a hero keeps at: done again each season until he is given another
+        order, is hurt, or it can no longer be done (the task's ``"keeps": true``; never one done once)."""
+        task = self.tasks(sid).get(tid) or {}
+        return bool(task.get("keeps")) and task.get("once", True) is False
+
+    def rest(self, hid):
+        """A hero leaves off what he was at and stands where he is. ``(done, what to say)``."""
+        h = self.state.get("heroes", {}).get(hid)
+        if h is None:
+            return False, "There is no such hero."
+        if h["path"]:
+            return False, "%s is on the road." % self.Hero(hid)
+        if not h["task"] and not h.get("keep"):
+            return False, "%s is at nothing." % self.Hero(hid)
+        h["task"], h["work"] = None, 0
+        h.pop("keep", None)
+        return True, "%s leaves off, and stands at %s." % (self.Hero(hid), self.label(h["at"]))
 
     def step_heroes(self, news):
         """A season for the heroes: the hurt mend, the sent walk, those who have arrived do what they came for."""
@@ -172,6 +196,7 @@ class Land:
         task = self.tasks(sid).get(tid)
         name = self.Hero(hid)
         if task is None or self.task_why_not(hid, sid, tid):
+            h.pop("keep", None)
             news.append(("%s finds nothing to do at %s." % (name, self.label(sid)), "hint"))
             return
         self._band = [hid]
@@ -186,7 +211,11 @@ class Land:
                     self.record(hid, "%s, %s" % (str(task.get("name") or tid), self.label(sid)))
                     self.tally(hid, "tasks")
                     self.train(hid, task.get("trains"), news)
-                    self.deed(hid, news)
+                    every = task.get("deed", True)       # plain work, done over and over: no deed ("deed": false),
+                    times = s["heroes"][hid].setdefault("times", {})     # or one every so many times ("deed": 3)
+                    times[tid] = times.get(tid, 0) + 1
+                    if every is True or (every and not isinstance(every, bool) and times[tid] % max(1, whole(every, 1)) == 0):
+                        self.deed(hid, news)
                 self._band = None
                 self.occasion("task", tid, news)
             else:
@@ -202,3 +231,13 @@ class Land:
                     self.hurt(hid, whole(task["hurt"], 1))
         finally:
             self._band = None
+        h = s["heroes"].get(hid)
+        if h is not None and h.get("keep") == tid:       # he keeps at it: the same again, where it still can be done
+            why = "" if not (h["hurt"] or h["path"] or h["at"] != sid or s["result"]) else "x"
+            why = why or self.task_why_not(hid, sid, tid)
+            if why:
+                h.pop("keep", None)
+                if not h["hurt"] and not s["result"]:
+                    news.append(("%s leaves off at %s: %s" % (self.Hero(hid), self.label(sid), why), "hint"))
+            else:
+                h["task"], h["work"] = tid, max(1, whole(task.get("seasons"), 1))

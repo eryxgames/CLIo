@@ -1322,6 +1322,79 @@ class SongsTests(unittest.TestCase):
         self.assertIn("Ilka the Rider.", flat)
 
 
+class KeepsTests(unittest.TestCase):
+    def spec(self):
+        spec = copy.deepcopy(LAND)
+        spec["sites"]["ford"]["tasks"] = {
+            "fish": {"name": "Fish", "once": False, "keeps": True, "deed": 2, "if": "wood < 14", "if_text": "The racks are full.",
+                     "do": [{"stock": {"wood": 2}}]},
+            "ride": {"name": "Ride out", "once": False, "deed": False, "do": [{"stock": {"wood": 1}}]},
+            "dare": {"name": "Dare the weir", "once": False, "keeps": True, "chance": 0, "hurt": 1}}
+        return spec
+
+    def test_a_task_that_keeps_is_done_each_season_until_told_otherwise(self):
+        r = land(**self.spec())
+        self.assertEqual((r.keeps("ford", "fish"), r.keeps("ford", "ride"), r.keeps("ford", "nothing")), (True, False, False))
+        self.assertEqual(r.send("ilka", "ford", "fish"), (True, "Ilka goes to the Ford to fish: 2 seasons, and keeps at it."))
+        h = r.state["heroes"]["ilka"]
+        while h["path"]:                                                     # the road
+            r.end_season()
+        self.assertEqual(R.hero_state(r, "ilka"), ("keeps at it", "good"))
+        self.assertIn("(keeps at it)", " ".join(R.hero_lines(r)))
+        r.state["stocks"]["wood"] = wood = 0
+        for _ in range(3):
+            r.end_season()
+        self.assertEqual((r.state["stocks"]["wood"] - wood >= 6, h["task"], h.get("keep"), h["at"]), (True, "fish", "fish", "ford"))
+        self.assertEqual(r.rest("ilka"), (True, "Ilka leaves off, and stands at the Ford."))
+        self.assertEqual((h["task"], h.get("keep"), R.hero_state(r, "ilka")[0]), (None, None, "idle"))
+        self.assertEqual(r.rest("ilka"), (False, "Ilka is at nothing."))
+        deeds = h.get("deeds", 0)
+        self.assertEqual((h["times"]["fish"] >= 3, deeds), (True, h["times"]["fish"] // 2))    # every second time was a deed
+        r.send("ilka", "ford", "ride")                                       # one that does not keep: done, and he is idle
+        r.end_season()
+        self.assertEqual((h["task"], h.get("keep"), h.get("deeds", 0)), (None, None, deeds))    # (and plain work: no deed)
+        r.send("ilka", "ford", "fish")
+        r.send("ilka", "hold")                                               # another order: it is not kept
+        self.assertEqual((h["task"], h.get("keep")), (None, None))
+        r.state["heroes"]["ilka"].update(at="ford", path=[], left=0)
+        r.send("ilka", "ford", "fish")
+        r.state["stocks"]["wood"] = 13
+        news = r.end_season()                                                # it can no longer be done: he leaves off, and says why
+        self.assertIn(("Ilka leaves off at the Ford: The racks are full.", "hint"), news)
+        self.assertEqual((h["task"], h.get("keep")), (None, None))
+        r.state["stocks"]["wood"] = 0
+        r.send("ilka", "ford", "dare")
+        news = r.end_season()                                                # hurt at it: carried home, and it is not kept
+        self.assertEqual((h["hurt"] > 0, h.get("keep"), [t for t, _ in news if "leaves off" in t]), (True, None, []))
+        self.assertEqual(R.problems(Data({"hold": dict(HOLD, **self.spec())})), [])
+        bad = dict(copy.deepcopy(HOLD), **self.spec())
+        bad["sites"]["ford"]["tasks"]["fish"].pop("once")
+        self.assertIn("task 'fish' keeps, but is done once", "\n".join(R.problems(Data({"hold": bad}))))
+
+    def test_keeping_at_it_in_the_menu_and_at_the_prompt(self):
+        def change(blob):
+            blob["ford"].update(self.spec())
+            del blob["ford"]["sites"]["cave"]
+        folder = PlayTests.game(self, {"realms.json": change})
+        r = R.make(GameData(folder), "ford", 3)
+        r.send("ilka", "ford", "fish")
+        while r.state["heroes"]["ilka"]["path"]:
+            r.end_season()
+        m = R.orders_menu(r, ())
+
+        def under(it):
+            return [x for sub in it.items for x in ([sub] + under(sub))]
+        got = {i.id: i for it in m.items for i in under(it) if i.id}
+        self.assertEqual((got["send ilka ford fish"].note, got["send ilka ford ride"].note), ("KEEPS AT IT", ""))
+        self.assertIn("till told otherwise", got["send ilka ford fish"].hint)
+        self.assertIn("rest ilka", got)
+        flat = " ".join(Session(folder, ["send sen ford fish", "heroes", "rest sen", "rest sen", "rest", "quit"],
+                                seed=3).run().split())
+        for part in ("and keeps at it.", "fish (keeps at it)", "Sen leaves off, and stands at the Ford.",
+                     "Sen is at nothing.", "Say who: rest ilka."):
+            self.assertIn(part, flat)
+
+
 class BattleTests(unittest.TestCase):
     def spec(self):
         spec = dict(copy.deepcopy(LAND), **copy.deepcopy(LandTests.ARTS))

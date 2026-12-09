@@ -128,7 +128,7 @@ def hero_lines(realm):
         else:
             where = "at %s" % realm.label(h["at"]) if h["at"] else "at hand"
         if task and not h["hurt"]:
-            where += ": {key}%s{/}" % task.lower()
+            where += ": {key}%s{/}%s" % (task.lower(), " {hint}(keeps at it){/}" if h.get("keep") == h["task"] else "")
         mount = realm.label(h["mount"]).lower() if h.get("mount") else ""
         gear = realm.label(h["gear"]).lower() if h.get("gear") else ""
         out.append("%s %s%s%s%s" % (who, where, " {hint}- rides a %s{/}" % mount if mount else "",
@@ -251,7 +251,7 @@ def hero_state(realm, hid):
     if h["path"]:
         return "on the road", "good"
     if h["task"]:
-        return "at work", "good"
+        return ("keeps at it" if h.get("keep") == h["task"] else "at work"), "good"
     if h.get("spent") == realm.state["turn"]:
         return "done", "good"
     return "idle", "warn"

@@ -97,8 +97,12 @@ def orders_menu(realm, arts=(), game_menu=True):
                 why = realm.task_why_not(hid, sid, tid)
                 if why == "That is done.":
                     continue
+                kept = h.get("keep") == tid and sid == (h["path"][-1] if h["path"] else h["at"])
                 there.append({"id": "send %s %s %s" % (hid, sid, tid), "label": str(task.get("name") or tid),
-                              "hint": realm.fill(task.get("text") or ""), "locked": why or None})
+                              "hint": realm.fill(task.get("text") or "") + (" Kept at, season after season, till told otherwise."
+                                                                           if realm.keeps(sid, tid) else ""),
+                              "note": "KEEPS AT IT" if kept else "", "tone": "good" if kept else None,
+                              "locked": why or None})
             if there:
                 here = sid == h["at"] and not h["path"]                    # where he stands; where he is bound
                 bound = bool(h["path"]) and sid == h["path"][-1]
@@ -137,6 +141,9 @@ def orders_menu(realm, arts=(), game_menu=True):
             if n > 0 and mid in realm.mounts and h.get("mount") != mid:
                 mine.append({"id": "give %s %s" % (mid, hid), "label": "Ride the %s" % realm.label(mid).lower(),
                              "hint": realm.fill(realm.mounts[mid].get("text") or "")})
+        if (h["task"] or h.get("keep")) and not h["path"]:
+            mine.append({"id": "rest %s" % hid, "label": "Leave off", "hint": "Stops what %s is at, and stands at %s."
+                         % (realm.hero_name(hid), realm.label(h["at"]))})
         most = realm.follow_most(hid)
         if realm.following() and (most or h.get("hands")):
             f, had = realm.following(), int(h.get("hands", 0))

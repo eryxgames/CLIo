@@ -334,6 +334,10 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None):
             for hid, h in s.get("heroes", {}).items():
                 if h.get("gear"):
                     say("%s carries a %s." % (realm.Hero(hid), realm.label(h["gear"]).lower()), "hint")
+        elif verb in ("rest", "stop", "leave") and realm.heroes:
+            hid = named(realm.heroes, rest[0] if rest else "", s.get("heroes", {}))
+            done, text = realm.rest(hid) if hid else (False, "Say who: {key}rest ilka{/}.")
+            say(text, "default" if done else "error")
         elif verb in ("send", "recall") and realm.heroes:
             hid = named(realm.heroes, rest[0] if rest else "", s.get("heroes", {}))
             if hid is None:

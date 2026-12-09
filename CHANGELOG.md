@@ -5,6 +5,15 @@ Notable changes to CLIo. Versions follow [semantic versioning](https://semver.or
 ## Unreleased
 
 ### Added
+- **A task a hero keeps at**: a site task with `"keeps": true` (and `"once": false`) is done
+  again each season until the hero is given another order, is hurt, or it can no longer be done
+  (he then leaves off, and says why). `rest HERO` has him leave off where he stands; the orders
+  menu notes KEEPS AT IT and offers "Leave off". So a hero set to hunt goes on hunting, and
+  growing by it, without being sent again each season. A task with `"deed": false` is plain
+  work: it trains its strength but is no deed, so it raises no level; `"deed": 3` makes every
+  third doing a deed.
+
+### Added
 - **Songs**: a realm's `"songs"` are lines of `if` and `say`; when the realm ends, each hero it
   had - the living, then the fallen - is given the first line that holds of him, and they are
   said under the last words (`songs_name`, `fallen_word`; `songs` at the prompt says them as

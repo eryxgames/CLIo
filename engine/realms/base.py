@@ -24,7 +24,7 @@ EDGE = 0.1                                           # each round won or lost: s
 GEAR_KEYS = ("name", "text", "wear", "break_text", "kind")
 RISES = ("held", "met", "built", "found", "task", "full", "grown")    # what can bring a hero out of the people
 TONES = {"good": (110, 240, 130), "warn": (255, 176, 40), "hot": (255, 84, 64), "cool": (64, 224, 208)}
-HERO_HELP = (" {key}send{/} hero place [task] " "{key}recall{/} hero " "{key}name{/} hero new name "
+HERO_HELP = (" {key}send{/} hero place [task] " "{key}recall{/} hero " "{key}rest{/} hero " "{key}name{/} hero new name "
              "{key}teach{/} hero working pupil " "{key}follow{/} hero N " "{key}heroes{/} " "{key}map{/}")
 TOP = 5                                              # a hero's highest level
 HELP = ("{key}orders{/} {hint}(o: everything in a menu){/} " "{key}end{/} the season {hint}(e){/} "

@@ -3708,6 +3708,15 @@ he is. A hero can start with some (`"gear": "sidearm"`). Gear with `wear` (a for
 each season it is carried) fails for good (`break_text`). In formulas a gear's id is how many the
 hold has. `gear` lists the store.
 
+**A task a hero keeps at.** A task with `"once": false` and `"keeps": true` is done again every
+season by the hero sent to it, until he is given another order (`send`, `recall`, or `rest
+ilka`, which has him leave off where he stands), is hurt at it, or its `if` no longer holds:
+he then leaves off and the news says why. Keep it for the plain, safe, repeatable work (hunting,
+patrolling); a task that is `deadly`, costs stores or trades them is better asked for each time.
+A task done counts as a deed, and deeds raise a hero's level; `"deed": false` on a task makes it
+plain work, which still trains its strength (`trains`) but earns no level, and `"deed": 3` makes
+every third doing of it by the same hero a deed.
+
 **Workings that are learned.** A working with `"learned": true` is done only by a hero who knows
 it. A hero knows what his data says (`"knows": ["storm"]`), what an effect teaches him
 (`{"teach": "storm"}`: whoever is at the task or working; `{"teach": {"ka": "storm"}}`: one who

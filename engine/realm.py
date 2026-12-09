@@ -46,6 +46,8 @@ from .realms.season import *      # noqa: F401,F403
 from .realms.songs import *      # noqa: F401,F403
 from .realms.battle import *      # noqa: F401,F403
 from .realms.meetings import *      # noqa: F401,F403
+from .realms.reckoning import *      # noqa: F401,F403
+from .realms.cards import *      # noqa: F401,F403
 from .realms.model import *      # noqa: F401,F403
 from .realms.steward import *      # noqa: F401,F403
 from .realms.telling import *      # noqa: F401,F403
@@ -54,6 +56,7 @@ from .realms.screen import *      # noqa: F401,F403
 from .realms.ordermenu import *      # noqa: F401,F403
 from .realms.playing import *      # noqa: F401,F403
 from .realms.field import *      # noqa: F401,F403
+from .realms.checks_more import *      # noqa: F401,F403
 from .realms.checks import *      # noqa: F401,F403
 from .realms.cli import *      # noqa: F401,F403
 

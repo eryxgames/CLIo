@@ -3717,6 +3717,22 @@ A task done counts as a deed, and deeds raise a hero's level; `"deed": false` on
 plain work, which still trains its strength (`trains`) but earns no level, and `"deed": 3` makes
 every third doing of it by the same hero a deed.
 
+**Key fights, announced.** `"herald": true` on a threat - or `{"title": "The Lair-moth", "stake":
+"If it settles on the hold, the lights go out.", "button": "Light the fires", "music":
+{"generate": {"mood": "battle", "seed": "moth"}}}` - has its fight announced on a card before it
+is fought, whether the player leads it or not: its `title` (the threat's name), what it `wants`,
+its `text`, its strength against the defence, its `habit`, the heroes with the line, and the
+`stake`. Its `music` plays until the fight is over; then what was playing goes on.
+
+**The reckoning.** `"reckoning": {"won": "The hold stood", "lost": "The hold fell", "rows":
+[{"name": "Doors opened", "value": "opened", "of": "9"}]}` (or `true`) ends the realm on cards:
+the last words under the title; then the seasons, the people and the most there ever were, the
+threats turned back, the heroes risen and fallen, the realm's own `rows` (`value` and `of` are
+formulas, `if` hides a row, `unit` follows the number) and the score; then, under `legacy_name`
+("What it changed"), every line of `"legacy": [{"if": "sealed", "say": "The hold is welded
+shut.", "tone": "good"}, {"if": "lamp", "say": "...", "else": "The gate is dark."}]` whose `if`
+holds (`tone`: good, warn, hot, dim) - what the player's doings left changed; and last the songs.
+
 **Meetings on the way.** `"meetings": {"peddler": {"name": "A peddler", "on": "any", "chance":
 0.15, "text": "A peddler has stopped a cart in {who}'s way.", "choices": [{"text": "Buy a blade (6
 metal)", "if": "metal >= 6", "say": "{Who} carries it.", "do": [{"stock": {"metal": -6}},

@@ -6,6 +6,7 @@ from .model import Realm
 from .steward import answer, tend
 from .telling import hero_lines, map_lines, sheet_lines, song_lines, working_lines, works_lines
 from .screen import VIEWS, keep_screen, menu_over, show, tell, view_of
+from .cards import herald_lines, herald_of, show_card, show_end
 from .field import lead
 from .ordermenu import hands_menu, orders_menu, work_items, works_rows
 
@@ -80,6 +81,31 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None):
             say("A number from 1 to %d." % len(options), "error")
 
     def fight(r, coming, sid, band, defence, moves, news):
+        """A fight that is led - and, led or not, announced first if it is one of the realm's key fights
+        (the threat's ``herald``), with its own music while it lasts."""
+        herald = herald_of(r, coming["id"])
+        if herald is None:
+            return led(r, coming, sid, band, defence, moves, news)
+        report(news)
+        del news[:]
+        before = audio.now() if audio and hasattr(audio, "now") else None
+        if audio and herald.get("music"):
+            try:
+                audio.music(herald["music"])
+            except Exception:
+                pass
+        try:
+            title, sub, lines = herald_lines(r, coming, sid, band, defence)
+            show_card(ui, r, title, lines, sub=sub, button=str(herald.get("button") or "To the line"), say=say)
+            return led(r, coming, sid, band, defence, moves, news)
+        finally:
+            if audio and herald.get("music"):
+                try:
+                    audio.music(before)
+                except Exception:
+                    pass
+
+    def led(r, coming, sid, band, defence, moves, news):
         """A fight played out: each round the enemy shows what it will do, and a stand is taken against it."""
         if s.get("fights") == "auto":
             return 0
@@ -444,11 +470,10 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None):
             show(ui, realm)
         else:
             say("Orders: " + helps, "hint")
-    if s.get("why"):
-        say(s["why"], "story")
     if s["result"] in ("won", "lost"):
-        for text, role, _ in song_lines(realm):
-            say(text, role)
+        show_end(ui, realm, say)
+    elif s.get("why"):
+        say(s["why"], "story")
     return s["result"]
 
 

@@ -5,6 +5,17 @@ Notable changes to CLIo. Versions follow [semantic versioning](https://semver.or
 ## Unreleased
 
 ### Added
+- **Key fights announced.** A threat with `"herald"` (true, or `title`, `text`, `stake`,
+  `button`, `music`) has its fight announced on a card of its own before it is fought, led or
+  not: what comes and for what, its strength against the defence, how it fights, who stands with
+  the line, what is at stake. Its `music` plays from the card to the fight's end, and what was
+  playing goes on after (`Audio.now()`).
+- **The reckoning.** A realm with `"reckoning"` ends on cards, not on a line: how it went in
+  numbers (seasons, the people and the most there were, what was turned back, the heroes, the
+  realm's own `rows`, the score), then **what it left behind** - every line of the realm's
+  `"legacy"` whose `if` holds (`say`, `tone`; `else` when it does not) - then the songs. A card
+  is the whole screen where keys are read, as many cards as the lines need; elsewhere it is told
+  in lines. Parts `engine/realms/cards.py` and `reckoning.py`.
 - **Meetings on the way**: a realm's `"meetings"` are who a hero abroad may fall in with - on a
   road, or standing or working at a far site (`on`, `ground`, `if`, `chance`, `once`,
   `once_each`). A meeting has a `text`, a `do`, and `choices` as an event has, all of them the

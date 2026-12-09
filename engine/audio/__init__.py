@@ -298,7 +298,9 @@ class Audio:
     # music
     # ------------------------------------------------------------------ #
     def resolve_track(self, track):
-        """Normalise a track reference to ``(key, kind, payload)``."""
+        """Normalise a track reference to ``(key, kind, payload)`` (one already so, as :meth:`now` gives, stays)."""
+        if isinstance(track, tuple) and len(track) == 3:
+            return track
         if not track or track in ("off", "none", "silence"):
             return None
         if isinstance(track, dict):
@@ -363,6 +365,11 @@ class Audio:
             self._start()
         except Exception as e:
             self.last_error = "%s: %s" % (e.__class__.__name__, e)
+
+    def now(self):
+        """The track that is wanted now, as :meth:`music` takes it back: to play something else for a
+        while and then go on with this."""
+        return getattr(self, "_wanted_track", None)
 
     def stop_music(self):
         self.music(None)

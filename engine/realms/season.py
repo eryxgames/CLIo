@@ -114,6 +114,7 @@ class Season:
             if self.roll("threat", tid, s["turn"]) < self.f(t.get("chance", 1))(e):
                 self.sight(tid, news, e)
         # the year turns
+        s["peak"] = max(s.get("peak", 0), s["people"])
         s["turn"] += 1
         s["used"] = {}
         if not s["result"]:

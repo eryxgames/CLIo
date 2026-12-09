@@ -1322,6 +1322,86 @@ class SongsTests(unittest.TestCase):
         self.assertIn("Ilka the Rider.", flat)
 
 
+class CardsTests(unittest.TestCase):
+    def spec(self, arts=True):
+        spec = dict(copy.deepcopy(LAND), **(copy.deepcopy(LandTests.ARTS) if arts else {}))
+        spec["skirmish"] = True
+        spec["threats"]["wolves"]["herald"] = {"title": "The Grey Pack", "stake": "If they pass, the ford is theirs.",
+                                               "button": "Stand", "music": {"generate": {"mood": "battle", "seed": "w"}}}
+        spec["threats"]["wolves"].update(wants="after the stores", habit="Wolves circle.")
+        spec["reckoning"] = {"won": "The Ford Stood", "lost": "The Ford Fell",
+                             "rows": [{"name": "Wood laid by", "value": "wood", "of": "20"},
+                                      {"name": "Never shown", "value": "1", "if": "wood > 999"}]}
+        spec["legacy"] = [{"if": "wood >= 1", "say": "There is wood for {name:ford}'s children.", "tone": "good"},
+                          {"if": "wood > 999", "say": "No.", "else": "Nobody grew rich.", "else_tone": "dim"}]
+        spec["songs"] = [{"say": "{Who} was there."}]
+        return spec
+
+    def test_a_key_fight_is_announced_and_a_realms_end_is_reckoned(self):
+        r = land(**self.spec())
+        self.assertEqual((R.herald_of(r, "boars"), R.herald_of(r, "wolves")["button"]), (None, "Stand"))
+        title, sub, lines = R.herald_lines(r, {"id": "wolves", "strength": 6}, "hold", None, 7.0)
+        self.assertEqual((title, sub), ("The Grey Pack", "It comes after the stores."))
+        flat = " | ".join(t for t, _ in lines)
+        for part in ("Strength 6, against 7 of the Hold.", "Wolves circle.", "With the line: Ilka", "If they pass, the ford is theirs."):
+            self.assertIn(part, flat)
+        rows = R.card_rows(title, lines, 70, 18, sub=sub)
+        self.assertEqual((len(rows), {len(x) for x in rows}), (18, {70}))
+        text = "\n".join("".join(ch for ch, _f, _b in row) for row in rows)
+        self.assertIn("It comes after the stores.", text)
+        self.assertIn("Strength 6, against 7", text)
+        self.assertIn("THE GREY PACK", "\n".join("".join(ch for ch, _f, _b in row) for row in R.card_rows(title, lines, 70, 18, False)))
+        r.state.update(result="won", why="The ford held.")
+        r.state["fought"] = [["wolves", 1], ["boars", 0]]
+        r.state["peak"] = 6
+        tally = dict(r.tally_rows())
+        self.assertEqual((tally["Seasons"].split()[0], tally["Turned back"], tally["Heroes"], tally["Wood laid by"],
+                          "Never shown" in tally),
+                         ("0", "1 of 2 that came", "2 risen", "%s of 20" % R.number(r.state["stocks"]["wood"]), False))
+        self.assertIn("the most there were: 6", tally[r.folk_name().capitalize()])
+        self.assertEqual(r.legacy(), [("There is wood for the Ford's children.", "good"), ("Nobody grew rich.", "dim")])
+        lines = R.reckoning_lines(r)
+        self.assertIn(("What it changed", "head"), lines)
+        self.assertIn("row", {tone for _t, tone in lines})
+        pages = R.card_pages("The Ford Stood", lines + [("Line %d of a long tale." % n, None) for n in range(30)], 70, 14)
+        self.assertGreater(len(pages), 2)                                    # too long for one card: as many as it needs
+        self.assertEqual(sum(1 for p in pages for x in p if x[0]), len([x for x in lines if x[0]]) + 30)
+        self.assertTrue(all(p and p[-1][1] != "head" and p[0][0] for p in pages))
+        self.assertEqual(land().tally_rows(), [])                           # a realm without a reckoning has none
+        self.assertEqual(R.problems(Data({"hold": dict(HOLD, **self.spec())})), [])
+        bad = dict(copy.deepcopy(HOLD), **self.spec())
+        bad["reckoning"] = {"rows": [{"name": "X"}, {"name": "Y", "value": "fate"}]}
+        bad["legacy"] = [{"if": "fate", "say": "x", "tone": "pink"}, {}]
+        bad["threats"]["wolves"]["herald"] = "loud"
+        text = "\n".join(R.problems(Data({"hold": bad})))
+        for part in ("reckoning row 1 should be an object with a name and a value", "reckoning row 2 value reads fate",
+                     "legacy 1 if reads fate", "legacy 1 tone is 'pink'", "legacy 2 should be an object with something to say",
+                     "threat 'wolves' herald should be true or an object"):
+            self.assertIn(part, text)
+
+    def test_the_herald_and_the_reckoning_at_the_prompt(self):
+        def change(blob):
+            blob["ford"].update(self.spec(arts=False))
+            del blob["ford"]["sites"]["cave"]
+            blob["ford"]["threats"]["boars"] = dict(LAND["threats"]["boars"], called=False, chance=1, strength=4,
+                                                    herald={"title": "The Boars of the Ford"}, wants="after the roots")
+        folder = PlayTests.game(self, {"realms.json": change})
+        self.assertEqual(GameData(folder).validate(), [])
+        flat = " ".join(Session(folder, ["fights auto", "e", "3", "e", "e", "steward 40"], seed=3).run().split())
+        for part in ("THE BOARS OF THE FORD", "It comes after the roots.", "Strength 4, against",
+                     "Seasons", "Turned back", "What it changed", "Nobody grew rich.", "was there."):
+            self.assertIn(part, flat)
+        self.assertTrue("THE FORD STOOD" in flat or "THE FORD FELL" in flat)
+
+    def test_music_can_be_put_back_as_it_was(self):
+        from engine.audio import Audio
+        a = Audio.__new__(Audio)
+        a._wanted_track = ("gen:x", "gen", {"mood": "calm"})
+        self.assertEqual(a.now(), ("gen:x", "gen", {"mood": "calm"}))
+        self.assertEqual(Audio.resolve_track(a, a.now()), a.now())           # what now() gives, music() takes back
+        self.assertIsNone(Audio.resolve_track(a, None))
+
+
 class MeetingsTests(unittest.TestCase):
     def spec(self):
         spec = dict(copy.deepcopy(LAND), **copy.deepcopy(LandTests.ARTS))
@@ -1632,7 +1712,7 @@ class PartsTests(unittest.TestCase):
                 if not name.startswith("_") and getattr(thing, "__module__", "") == mod.__name__:
                     self.assertIs(getattr(R, name), thing, name)
         self.assertEqual([c.__name__ for c in Realm.__mro__[1:-1]],
-                         ["Core", "Works", "Effects", "Land", "Heroes", "Following", "Workings", "Threats", "Fights", "Season", "Songs", "Battles", "Meetings"])
+                         ["Core", "Works", "Effects", "Land", "Heroes", "Following", "Workings", "Threats", "Fights", "Season", "Songs", "Battles", "Meetings", "Reckoning"])
         with open(R.__file__, encoding="utf-8") as f:
             self.assertLess(len(f.read().splitlines()), 80)
 

@@ -5,6 +5,20 @@ Notable changes to CLIo. Versions follow [semantic versioning](https://semver.or
 ## Unreleased
 
 ### Added
+- **Meetings on the way**: a realm's `"meetings"` are who a hero abroad may fall in with - on a
+  road, or standing or working at a far site (`on`, `ground`, `if`, `chance`, `once`,
+  `once_each`). A meeting has a `text`, a `do`, and `choices` as an event has, all of them the
+  hero's own: `{who}` is him, and the new effects `{"equip": "blade"}` (he carries it from now;
+  what he carried goes to the store) and `{"grow": "might"}` (a strength of his grows) act on
+  him. One meeting a season at most (`meetings_a_season`), and none in a season when something
+  was fought. A part of its own, `engine/realms/meetings.py`; `--check` reads it.
+- **Heroes by number.** In a realm's orders each hero has his number before his name and his
+  place after it (`1 GRAM [FER]`, `2 BRY [TO VENT-PALMS]`); that digit opens his orders, and at
+  the prompt so does the number, or his name, alone. A number stands for a hero in any order
+  (`send 2 grove hunt`). What is in the store or the stable is shown in colour with where it is
+  (`AT FER`), and says why not when he is not there to take it.
+- Menus: an item's `ink` colours its label (a tone: good, warn, hot, dim); a digit pressed goes
+  to the row that has it as its `key`, where one does, before the row of that number.
 - **A task a hero keeps at**: a site task with `"keeps": true` (and `"once": false`) is done
   again each season until the hero is given another order, is hurt, or it can no longer be done
   (he then leaves off, and says why). `rest HERO` has him leave off where he stands; the orders

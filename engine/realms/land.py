@@ -174,6 +174,7 @@ class Land:
                 if not h["hurt"]:
                     news.append(("%s is fit again." % self.Hero(hid), "success"))
             elif h["path"]:
+                h["moved"] = self.state["turn"]          # (he walked this season, even if he has arrived by its end)
                 h["left"] -= 1
                 if h["left"] <= 0:
                     h["at"] = h["path"].pop(0)

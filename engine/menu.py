@@ -109,6 +109,7 @@ class Item:
         self.look, self.border = d.get("look"), d.get("border")
         self.title = str(d.get("title") or self.label)
         self.state, self.tone = str(d.get("state") or ""), d.get("tone")   # a word for how it stands (a console)
+        self.ink = d.get("ink")                          # a tone for the label itself (good, warn, hot, dim)
         self.status = str(d.get("status") or "")         # as a menu: a word at its top right
         self.hub = str(d.get("hub") or "")               # as a wheel: the word in its middle (what is done there)
         self.hold = bool(d.get("hold"))                  # done only by holding Enter: armed first, then executed
@@ -496,8 +497,12 @@ class Menu:
                 return
             self.where[self.page_key()] = 0
         elif len(k) == 1 and k.isdigit() and k != "0":
+            own = [n for n, r in enumerate(self.rows()) if r.key == k and r.kind != "head"]
             ok = [n for n, r in enumerate(self.rows()) if r.kind != "head"]
-            if int(k) <= len(ok):
+            if own:                                      # a row that has this digit for its own key
+                self.to(own[0])
+                self.act()
+            elif int(k) <= len(ok):
                 self.to(ok[int(k) - 1])
                 self.act()
         elif len(k) == 1 and k.isprintable():
@@ -956,7 +961,7 @@ def _box(menu, cols, lines, term, bd, numbers, roomy):
         number += 1
         sel = n == at
         why = menu.why_not(r)
-        style = "dim" if why else ("sel" if sel else "item")
+        style = "dim" if why else ("sel" if sel else TONES.get(r.ink, "item") if r.ink else "item")
         if sel:
             for yy in range(y, y + tall):
                 b.light(1, W + 3, yy)
@@ -1055,7 +1060,7 @@ def _line(menu, cols, lines, term, g, numbers, roomy):
         else:
             number += 1
             sel, why = n == at, menu.why_not(r)
-            style = "dim" if why else ("sel" if sel else "item")
+            style = "dim" if why else ("sel" if sel else TONES.get(r.ink, "item") if r.ink else "item")
             b.put(0, y, arm if sel else rail, "sel" if sel else "frame")
             x = 4
             if numbers:
@@ -1305,7 +1310,7 @@ def _ring(menu, cols, lines, term, g):
         r, a = rows[n], math.radians(k * step)
         sx, sy = math.sin(a), -math.cos(a)
         sel, why = n == at, menu.why_not(r)
-        style = "dim" if why else ("sel" if sel else "item")
+        style = "dim" if why else ("sel" if sel else TONES.get(r.ink, "item") if r.ink else "item")
         text = labels[k] if cells_wide(labels[k]) <= label_w else labels[k][:label_w - 1] + g["ell"]
         wide = cells_wide(text)
         if abs(sx) < 0.05:                               # at the top, at the bottom: over it, under it

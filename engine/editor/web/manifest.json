@@ -110,6 +110,7 @@
   "engine/realms/following.py",
   "engine/realms/heroes.py",
   "engine/realms/land.py",
+  "engine/realms/meetings.py",
   "engine/realms/model.py",
   "engine/realms/ordermenu.py",
   "engine/realms/playing.py",

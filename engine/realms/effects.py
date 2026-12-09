@@ -1,7 +1,7 @@
 """Effects: what an event, a task, a working or a work does to a realm."""
 from __future__ import annotations
 
-from .base import as_list
+from .base import as_list, number
 
 
 class Effects:
@@ -50,6 +50,24 @@ class Effects:
                         if gid in self.gear:
                             store = s.setdefault("store", {})
                             store[gid] = max(0, store.get(gid, 0) + int(round(self.f(n)(self.env()))))
+                elif key == "equip":                     # a thing put straight into the hands of who is acting
+                    hid = (self._band or [None])[0]
+                    h = s.get("heroes", {}).get(hid)
+                    gid = str(val)
+                    if h is not None and gid in self.gear:
+                        if h.get("gear"):
+                            store = s.setdefault("store", {})
+                            store[h["gear"]] = store.get(h["gear"], 0) + 1
+                        h["gear"] = gid
+                elif key == "grow":                      # a strength of who is acting grows: taught, not practised
+                    hid = (self._band or [None])[0]
+                    h = s.get("heroes", {}).get(hid)
+                    for name, n in (val.items() if isinstance(val, dict) else [(str(val), 1)]):
+                        if h is not None and name in self.stat_names:
+                            grown = h.setdefault("grown", {})
+                            grown[name] = grown.get(name, 0) + int(round(self.f(n)(self.env())))
+                            news.append(("%s's %s grows: %s." % (self.Hero(hid), name, number(self.stat(hid, name))),
+                                         "success"))
                 elif key == "stable" and isinstance(val, dict):
                     for mid, n in val.items():
                         if mid in self.mounts:

@@ -25,6 +25,7 @@ class Threats:
         if not band:
             return False
         s = self.state
+        s["clash"] = s["turn"]
         tid = coming["id"]
         t = self.threats[tid]
         need = coming["strength"] * (1.0 + (self.roll("field", tid, sid, s["turn"]) * 2 - 1) * float(t.get("swing", 0.25)))
@@ -128,6 +129,7 @@ class Threats:
         s = self.state
         tid = coming["id"]
         t = self.threats[tid]
+        s["clash"] = s["turn"]
         s["coming"] = [c for c in s["coming"] if c is not coming]
         swing = float(t.get("swing", 0.25))
         need = coming["strength"] * (1.0 + (self.roll("fight", tid, s["turn"]) * 2 - 1) * swing)

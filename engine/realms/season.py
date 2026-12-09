@@ -102,6 +102,8 @@ class Season:
                 if pick.get("say"):
                     news.append((str(pick["say"]), str(pick.get("role", "story"))))
                 self.do(pick.get("do"), news)
+        # who a hero falls in with on the way: one at most, and none in a season something was fought
+        self.meeting(news, choose)
         # new threats are sighted
         e = self.env()
         for tid, t in self.threats.items():

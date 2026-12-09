@@ -1077,7 +1077,7 @@ class SkirmishTests(unittest.TestCase):
         r.send("ilka", "fen")
         self.assertEqual(R.hero_state(r, "ilka"), ("on the road", "good"))
         m = R.orders_menu(r)
-        ilka = next(i for i in m.items if i.label == "Ilka")
+        ilka = next(i for i in m.items if i.title == "Ilka")
         self.assertEqual((ilka.state, ilka.tone), ("on the road", "good"))
         self.assertEqual([(i.label, i.state) for i in ilka.items if i.state], [("the Fen (4 seasons)", "bound")])
         fighter.gives = -3
@@ -1255,9 +1255,9 @@ class LearnAndFollowTests(unittest.TestCase):
             self.assertIn(want, got)
         self.assertNotIn("sing ilka storm", got)                             # not learned: not his to try
         with mock.patch.object(ordermenu, "GROUP", 9):                               # few workings: in his own menu, as they were
-            sen = next(it for it in R.orders_menu(r, ("make", "sing")).items if it.label == "Sen")
+            sen = next(it for it in R.orders_menu(r, ("make", "sing")).items if it.title == "Sen")
         self.assertIn("sing sen storm", [i.id for i in sen.items])
-        sen = next(it for it in m.items if it.label == "Sen")               # many: under one heading, saying how many are open
+        sen = next(it for it in m.items if it.title == "Sen")               # many: under one heading, saying how many are open
         group = next(i for i in sen.items if i.label == "Workings")
         self.assertIn("sing sen storm", [i.id for i in group.items])
         self.assertEqual((group.note, group.tone), ("%d OPEN" % sum(1 for i in group.items if not i.locked), "good"))
@@ -1320,6 +1320,108 @@ class SongsTests(unittest.TestCase):
         self.assertIn("Sung at the Ford", flat)
         self.assertGreaterEqual(flat.count("Sung at the Ford"), 2)
         self.assertIn("Ilka the Rider.", flat)
+
+
+class MeetingsTests(unittest.TestCase):
+    def spec(self):
+        spec = dict(copy.deepcopy(LAND), **copy.deepcopy(LandTests.ARTS))
+        spec["gear"]["blade"] = {"name": "Blade", "might": 2}
+        spec["meetings"] = {
+            "smith": {"name": "A smith", "on": "road", "chance": 1, "once_each": True,
+                      "text": "A smith falls in with {who} on the road.",
+                      "choices": [{"text": "Buy a blade of him", "if": "wood >= 2", "say": "{Who} pays, and carries it.",
+                                   "do": [{"stock": {"wood": -2}}, {"equip": "blade"}]},
+                                  {"text": "Walk on"}]},
+            "master": {"name": "A master", "on": "site", "chance": 1, "if": "might >= 1", "once": True,
+                       "text": "A master watches {who} work.", "do": [{"grow": "might"}]}}
+        return spec
+
+    def test_a_hero_abroad_falls_in_with_someone_once_a_season_and_not_when_there_is_a_fight(self):
+        r = land(**self.spec())
+        self.assertEqual(r.meeting([]), None)                                # everyone at home: nobody is met
+        r.send("ilka", "ford")
+        wood, might = r.state["stocks"]["wood"], r.stat("ilka", "might")
+        news = r.end_season()
+        self.assertEqual(r.abroad("ilka"), "road")
+        self.assertIn(("A smith falls in with Ilka on the road.", "story"), news)
+        self.assertIn(("Ilka pays, and carries it.", "story"), news)
+        h = r.state["heroes"]["ilka"]
+        self.assertEqual((h["gear"], r.state["stocks"]["wood"] - wood < 0, r.stat("ilka", "might"), h["met_with"]),
+                         ("blade", True, might + 2, ["smith"]))
+        self.assertIn("Met a smith", " ".join(x for x, _, _ in R.sheet_lines(r, "ilka")))
+        while h["path"]:                                                     # once to each: not again on this road
+            self.assertNotIn("A smith", " ".join(t for t, _ in r.end_season()))
+        news = r.end_season()                                                # standing at a site: the master, once
+        self.assertEqual((r.abroad("ilka"), [t for t, _ in news if "master" in t or "grows" in t]),
+                         ("site", ["A master watches Ilka work.", "Ilka's might grows: %d." % (might + 3)]))
+        self.assertNotIn("master", " ".join(t for t, _ in r.end_season()))
+        q = land(**self.spec())                                              # two abroad: one meeting a season, no more
+        q.send("ilka", "ford")
+        q.send("ost", "ford") if "ost" in q.state["heroes"] else q.do([{"hero": "ost"}], [])
+        q.send("ost", "ford")
+        self.assertEqual(sum(1 for t, _ in q.end_season() if "A smith falls in" in t), 1)
+        q = land(**self.spec())                                              # something was fought this season: nobody is met
+        q.send("ilka", "ford")
+        q.state["clash"] = q.state["turn"]
+        self.assertEqual((q.meeting([]), q.state["heroes"]["ilka"].get("met_with")), (None, None))
+        q = land(**self.spec())                                              # the choice is the chooser's
+        q.send("ilka", "ford")
+        news = q.end_season(lambda realm, m, options, news: [o["text"] for o in options].index("Walk on"))
+        self.assertEqual((q.state["heroes"]["ilka"]["gear"], "pays" in " ".join(t for t, _ in news)), (None, False))
+        self.assertEqual(R.problems(Data({"hold": dict(HOLD, **self.spec())})), [])
+        bad = dict(copy.deepcopy(HOLD), **self.spec())
+        bad["meetings"] = {"a": {"on": "sea", "chance": "fate", "choices": [{"do": []}]},
+                           "b": {"text": "x", "do": [{"equip": "crown"}, {"grow": "wit"}]}, "c": {}}
+        text = "\n".join(R.problems(Data({"hold": bad})))
+        for part in ("meeting 'a' is on 'sea'", "meeting 'a' chance reads fate", "meeting 'a' choice 1 should be an object with a text",
+                     "meeting 'b' equips 'crown', which is not in gear", "meeting 'b' grows 'wit', which is no strength",
+                     "meeting 'c' has nothing to tell"):
+            self.assertIn(part, text)
+
+
+class HeroNumbersTests(unittest.TestCase):
+    def test_heroes_have_numbers_places_and_their_own_digit_in_the_orders(self):
+        def change(blob):
+            blob["ford"].update(copy.deepcopy(LAND), **copy.deepcopy(LandTests.ARTS))
+            del blob["ford"]["sites"]["cave"]
+        folder = PlayTests.game(self, {"realms.json": change})
+        r = R.make(GameData(folder), "ford", 3)
+        r.do({"gear": {"spear": 1}}, [])
+        r.do({"stable": {"strider": 1}}, [])
+        r.send("ilka", "fen")
+        m = R.orders_menu(r, ())
+        heroes = [it for it in m.items if it.key]
+        self.assertEqual([(it.key, it.label, it.title) for it in heroes],
+                         [("1", "1 Ilka [to Fen]", "Ilka"), ("2", "2 Sen [Ford]", "Sen")])
+        self.assertEqual([it.label for it in R.orders_menu(r, (), digits=False).items if "[" in it.label],
+                         ["Ilka [to Fen]", "Sen [Ford]"])
+        m.key("2")                                                           # his digit: his orders
+        self.assertEqual((len(m.stack), m.page().title), (2, "Sen"))
+        take = {i.id: i for i in m.rows()}
+        self.assertEqual((take["give spear sen"].ink, take["give spear sen"].note, bool(take["give spear sen"].locked),
+                          take["give strider sen"].note), ("good", "AT HOLD", True, "AT HOLD"))
+        self.assertIn("not at", take["give spear sen"].locked)
+        m = R.orders_menu(r, (), open_at="sen")                              # opened at one hero
+        self.assertEqual((len(m.stack), m.page().title), (2, "Sen"))
+        flat = " ".join(Session(folder, ["send 2 ford", "send 1 fen", "9", "quit"], seed=3).run().split())
+        for part in ("Sen stays at the Ford.", "Ilka goes to the Fen"):
+            self.assertIn(part, flat)
+
+    def test_a_label_can_have_its_own_colour_and_a_row_its_own_digit(self):
+        from engine import menu as menus
+        m = menus.Menu(items=[{"id": "a", "label": "A"}, {"id": "b", "label": "B", "key": "1", "ink": "good"},
+                              {"id": "c", "label": "C", "ink": "warn", "locked": "No."}])
+        m.key("1")                                                           # the row that owns the digit, not the first row
+        self.assertEqual((m.done, m.result.id), (True, "b"))
+        m = menus.Menu(items=[{"id": "a", "label": "A"}, {"id": "b", "label": "B", "ink": "good"},
+                              {"id": "c", "label": "C", "ink": "warn", "locked": "No."}])
+        for look in ("box", "line"):
+            m.look = look
+            b = menus.board(m, 40, 14)
+            styles = {ch: style for row in b.rows for ch, style, _lit in row if ch in "ABC"}
+            self.assertEqual((styles["B"], styles["C"]), ("good", "dim"), look)   # (a locked row stays dim)
+        m.key("2")
+        self.assertEqual(m.result.id, "b")                                   # no row owns it: the second row, as before
 
 
 class KeepsTests(unittest.TestCase):
@@ -1530,7 +1632,7 @@ class PartsTests(unittest.TestCase):
                 if not name.startswith("_") and getattr(thing, "__module__", "") == mod.__name__:
                     self.assertIs(getattr(R, name), thing, name)
         self.assertEqual([c.__name__ for c in Realm.__mro__[1:-1]],
-                         ["Core", "Works", "Effects", "Land", "Heroes", "Following", "Workings", "Threats", "Fights", "Season", "Songs", "Battles"])
+                         ["Core", "Works", "Effects", "Land", "Heroes", "Following", "Workings", "Threats", "Fights", "Season", "Songs", "Battles", "Meetings"])
         with open(R.__file__, encoding="utf-8") as f:
             self.assertLess(len(f.read().splitlines()), 80)
 

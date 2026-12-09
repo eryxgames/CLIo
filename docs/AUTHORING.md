@@ -3717,6 +3717,19 @@ A task done counts as a deed, and deeds raise a hero's level; `"deed": false` on
 plain work, which still trains its strength (`trains`) but earns no level, and `"deed": 3` makes
 every third doing of it by the same hero a deed.
 
+**Meetings on the way.** `"meetings": {"peddler": {"name": "A peddler", "on": "any", "chance":
+0.15, "text": "A peddler has stopped a cart in {who}'s way.", "choices": [{"text": "Buy a blade (6
+metal)", "if": "metal >= 6", "say": "{Who} carries it.", "do": [{"stock": {"metal": -6}},
+{"equip": "blade"}]}, {"text": "Go on"}]}}`: who a hero may fall in with while he is abroad.
+`on` is `road` (he walked this season; the default), `site` (he stands or works away from the
+hold) or `any`; `ground` keeps it to roads of those kinds; `if` and `chance` are read with him
+as the one acting; `once` is once in the game, `once_each` once to each hero. Its `text` is
+told, its `do` done and one of its `choices` taken, as an event's are, and `{who}` is the hero.
+Two effects are for him: `{"equip": "blade"}` puts gear straight into his hands (what he
+carried goes to the store), and `{"grow": "might"}` (or `{"grow": {"might": 1}}`) raises a
+strength of his at once. There is one meeting a season at most (`"meetings_a_season"`), and
+none in a season when a threat came to the wall or was met on a road.
+
 **Workings that are learned.** A working with `"learned": true` is done only by a hero who knows
 it. A hero knows what his data says (`"knows": ["storm"]`), what an effect teaches him
 (`{"teach": "storm"}`: whoever is at the task or working; `{"teach": {"ka": "storm"}}`: one who

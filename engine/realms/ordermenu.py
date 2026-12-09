@@ -73,9 +73,19 @@ def work_items(realm, kind):
 GROUP = 3                 # more workings than this in a hero's menu go under one heading
 
 
-def orders_menu(realm, arts=(), game_menu=True):
+def hero_place(realm, hid):
+    """Where a hero is, in a word for beside his name: the place, or where he is bound."""
+    h = realm.state["heroes"][hid]
+    name = realm.label(h["path"][-1] if h["path"] else h["at"])
+    name = name[4:] if name.lower().startswith("the ") else name
+    return ("to %s" % name) if h["path"] else name
+
+
+def orders_menu(realm, arts=(), game_menu=True, digits=True, open_at=None):
     """Everything that can be ordered, as one menu of menus. Each thing to do has as its id the order as
-    it would be typed (``send ilka fen clear``), and the prompt does it as if it were."""
+    it would be typed (``send ilka fen clear``), and the prompt does it as if it were. Each hero has his
+    place beside his name and, where keys are read (``digits``), his number before it: that digit opens
+    his orders. ``open_at``: a hero whose orders the menu opens at."""
     s, e = realm.state, realm.env()
     items = [{"id": "end", "label": "End the season", "hint": realm.date()}]
     for kind, label in (("build", "Build"), ("find", "Learn")):
@@ -133,14 +143,20 @@ def orders_menu(realm, arts=(), game_menu=True):
                   if other != hid and wid not in realm.knows(other) and o["at"] == h["at"] and not o["path"]]
         if taught:
             mine.append({"label": "Teach", "items": taught})
+        home = realm.label(realm.hold) if realm.hold else ""             # where the store and the stable are
+        there = ("AT %s" % (home[4:] if home.lower().startswith("the ") else home)).upper() if home else ""
         for gid, n in s.get("store", {}).items():
             if n > 0:
+                done, why = realm.clone().give(gid, hid)
                 mine.append({"id": "give %s %s" % (gid, hid), "label": "Take the %s" % realm.label(gid).lower(),
-                             "hint": realm.fill(realm.gear[gid].get("text") or "")})
+                             "hint": realm.fill(realm.gear[gid].get("text") or ""), "ink": "good", "note": there,
+                             "tone": "good", "locked": None if done else why})
         for mid, n in s.get("stable", {}).items():
             if n > 0 and mid in realm.mounts and h.get("mount") != mid:
+                done, why = realm.clone().give(mid, hid)
                 mine.append({"id": "give %s %s" % (mid, hid), "label": "Ride the %s" % realm.label(mid).lower(),
-                             "hint": realm.fill(realm.mounts[mid].get("text") or "")})
+                             "hint": realm.fill(realm.mounts[mid].get("text") or ""), "ink": "good", "note": there,
+                             "tone": "good", "locked": None if done else why})
         if (h["task"] or h.get("keep")) and not h["path"]:
             mine.append({"id": "rest %s" % hid, "label": "Leave off", "hint": "Stops what %s is at, and stands at %s."
                          % (realm.hero_name(hid), realm.label(h["at"]))})
@@ -156,7 +172,11 @@ def orders_menu(realm, arts=(), game_menu=True):
                                    for n in range(0, max(most, had) + 1)]})
         if mine:
             state, tone = hero_state(realm, hid)
-            items.append({"label": realm.Hero(hid), "note": state.upper(), "state": state, "tone": tone,
+            n = list(s["heroes"]).index(hid) + 1
+            items.append({"label": "%s%s [%s]" % ("%d " % n if digits and n <= 9 else "", realm.Hero(hid),
+                                                   hero_place(realm, hid)),
+                          "key": str(n) if digits and n <= 9 else "", "title": realm.Hero(hid),
+                          "note": state.upper(), "state": state, "tone": tone,
                           "hint": "%s %s" % (strip_marks(hero_lines(realm)[list(s["heroes"]).index(hid)]),
                                              realm.strengths(hid)), "items": mine})
     look = [{"id": "look", "label": "How it stands"}, {"id": "works", "label": "The works"}, {"id": "sky", "label": "The sky"},
@@ -176,4 +196,11 @@ def orders_menu(realm, arts=(), game_menu=True):
     if game_menu:
         items.append({"id": "menu", "label": "Save, load, options, leave"})
     from .. import menu as menus
-    return menus.Menu(title=str(realm.spec.get("name") or "Orders"), items=items, hint=realm.date())
+    m = menus.Menu(title=str(realm.spec.get("name") or "Orders"), items=items, hint=realm.date())
+    if open_at is not None:                              # straight to one hero's orders
+        for n, it in enumerate(m.rows()):
+            if it.kind == "go" and open_at in s.get("heroes", {}) and it.title == realm.Hero(open_at):
+                m.to(n)
+                m.act()
+                break
+    return m

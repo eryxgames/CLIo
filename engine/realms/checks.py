@@ -11,13 +11,13 @@ from .battle import BATTLE
 
 
 EFFECTS = ("say", "role", "stock", "people", "work", "set", "clear", "threat", "random", "game", "win", "lose",
-           "if", "then", "else", "hero", "mount", "rise", "fall", "gear", "weaken", "lair", "teach", "stable")
+           "if", "then", "else", "hero", "mount", "rise", "fall", "gear", "weaken", "lair", "teach", "stable", "equip", "grow")
 
 
 class Check:
     """One realm looked over: what is wrong with it, said in order, a part at a time (``PARTS``)."""
     PARTS = ("stores", "works", "events", "threats", "land", "arts", "heroes", "names", "aims", "fights", "endings",
-             "songs", "battle")
+             "songs", "battle", "meetings")
 
     def __init__(self, data, rid, spec):
         self.data, self.rid, self.spec, self.out = data, rid, spec, []
@@ -148,6 +148,14 @@ class Check:
                         if gid not in r.gear:
                             out.append("%s: %s gives the gear '%s', which is not in gear" % (where, what, gid))
                         read("%s gear %s" % (what, gid), n)
+            if "equip" in eff and eff["equip"] not in r.gear:
+                out.append("%s: %s equips '%s', which is not in gear" % (where, what, eff["equip"]))
+            if "grow" in eff:
+                val = eff["grow"]
+                for name, n in (val.items() if isinstance(val, dict) else [(str(val), 1)]):
+                    if name not in r.stat_names:
+                        out.append("%s: %s grows '%s', which is no strength a hero has" % (where, what, name))
+                    read("%s grow %s" % (what, name), n)
             if "weaken" in eff:
                 val = eff["weaken"]
                 read(what + " weaken", val.get("by", 0) if isinstance(val, dict) else val)
@@ -487,6 +495,41 @@ class Check:
         finally:
             self.known = known
 
+
+    def meetings(self):
+        """Meetings on the way."""
+        out, where, r, spec = self.out, self.where, self.r, self.spec
+        table = spec.get("meetings")
+        if table is None:
+            return
+        if not isinstance(table, dict):
+            out.append("%s: meetings should be an object: an id for each, and what it is" % where)
+            return
+        grounds = {str(road.get("ground")) for site in (spec.get("sites") or {}).values() if isinstance(site, dict)
+                   for road in (site.get("roads") or {}).values() if isinstance(road, dict) and road.get("ground")}
+        for mid, m in table.items():
+            what = "meeting '%s'" % mid
+            if not isinstance(m, dict):
+                out.append("%s: %s should be an object" % (where, what))
+                continue
+            if str(m.get("on") or "road") not in ("road", "site", "any"):
+                out.append("%s: %s is on '%s': road, site or any" % (where, what, m.get("on")))
+            for key in ("if", "chance"):
+                if key in m:
+                    self.read("%s %s" % (what, key), m[key])
+            for g in as_list(m.get("ground")):
+                if grounds and g not in grounds:
+                    out.append("%s: %s is on the ground '%s', which no road is" % (where, what, g))
+            self.effects(what, m.get("do"))
+            if not m.get("text") and not m.get("choices"):
+                out.append("%s: %s has nothing to tell and nothing to choose" % (where, what))
+            for i, c in enumerate(as_list(m.get("choices"))):
+                if not isinstance(c, dict) or not str(c.get("text") or "").strip():
+                    out.append("%s: %s choice %d should be an object with a text" % (where, what, i + 1))
+                    continue
+                if "if" in c:
+                    self.read("%s choice %d if" % (what, i + 1), c["if"])
+                self.effects("%s choice %d" % (what, i + 1), c.get("do"))
 
     def battle(self):
         """A fight on a field."""

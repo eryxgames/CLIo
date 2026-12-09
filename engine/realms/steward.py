@@ -127,6 +127,7 @@ def answer(realm, event, options, news=None):
     best, pick = None, 0
     for i, opt in enumerate(options):
         c = realm.clone()
+        c._band = realm._band                            # (a choice that falls to one hero is his in the clone too)
         c.do(opt.get("do"), [])
         v = ahead(c, 4)
         if best is None or v > best + 1e-9:

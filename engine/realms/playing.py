@@ -172,6 +172,9 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None):
         """An id of a table (heroes, sites, a site's tasks) from what was typed: the id, the name, or how either starts."""
         text = " ".join(str(text).lower().split())
         keys = [k for k in table if among is None or k in among]
+        if table is realm.heroes and among is not None and text.isdigit():       # a hero by his number in the roster
+            roster = list(among)
+            return roster[int(text) - 1] if 1 <= int(text) <= len(roster) else None
         names = {k: (realm.hero_name(k) if table is realm.heroes else str(table[k].get("name") or k)).lower()
                  for k in keys}
         for k in keys:
@@ -211,8 +214,12 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None):
             for text, role, ind in song_lines(realm) or [("Nobody is sung of yet.", "hint", " ")]:
                 say(text, role, ind)
             continue
-        if verb in ("orders", "o", "order"):
-            got = menu_over(ui, realm, orders_menu(realm, arts, bool(menu)))
+        whose = None                                     # a hero's number, or his name alone: his orders
+        if not rest and realm.heroes and s.get("heroes"):
+            whose = named(realm.heroes, verb, s["heroes"]) if verb.isdigit() else \
+                next((k for k in s["heroes"] if verb in (k.lower(), realm.hero_name(k).lower())), None)
+        if verb in ("orders", "o", "order") or whose:
+            got = menu_over(ui, realm, orders_menu(realm, arts, bool(menu), digits=keys(), open_at=whose))
             queued = got.id if got is not None and got.id and got.id != "back" else None
             continue
         if verb in ("view", "screen", "text"):

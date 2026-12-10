@@ -222,6 +222,11 @@ class Core:
             told = len(self.forecast_n(e))
             e["tide_next"] = float(self.tide(self.turn + 1)) if told > 1 else -1.0
             e["tide_after"] = float(self.tide(self.turn + 2)) if told > 2 else -1.0
+        hard = s.get("difficulty") if isinstance(s.get("difficulty"), dict) else {}
+        e["harder"] = float(hard.get("harder", 0))       # the game's level of difficulty (engine/difficulty.py):
+        e["difficulty"] = float(hard.get("rank", 0))     # how far above its default, its place from 1, its numbers
+        for k, v in (hard.get("values") or {}).items():
+            e.setdefault(k, float(v))
         for k, v in self.values.items():
             e[k] = self.f(v.get("formula", 0))(e)
         for sid, site in self.sites.items():

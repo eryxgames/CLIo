@@ -52,6 +52,9 @@ def score(game, spec=None):
             total += float(weight) * float(value(game, name))
         except (TypeError, ValueError):
             continue
+    level = getattr(game, "difficulty", None)            # a harder level is worth more (engine/difficulty.py)
+    if level:
+        total *= game.levels_of_difficulty.score(level)
     return max(0, int(round(total)))
 
 

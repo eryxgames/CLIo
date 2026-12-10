@@ -73,6 +73,8 @@ class GameData:
         if not cfg_file:
             raise GameDataError("No game.json or config.json in %s" % game_dir)
         self.config = cfg = read_json(cfg_file)
+        self._plain = {}                               # tables as the files have them, while a level changes them
+        self.difficulty_now = None                     # the level of difficulty laid over the tables (engine/difficulty.py)
         self.legacy = os.path.basename(cfg_file) == "config.json"      # original CLIo layout
         self.id = cfg.get("id") or os.path.basename(self.dir)
         self.title = cfg.get("title") or self.id.replace("_", " ").title()
@@ -353,6 +355,9 @@ class GameData:
                     if g and g not in nodes and g not in ("end", "back"):
                         problems.append("dialogue '%s': node '%s' goes to unknown node '%s'" % (did, nid, g))
         problems += self._validate_modes()
+        if self.config.get("difficulty") is not None:
+            from . import difficulty
+            problems += difficulty.problems(self)
         problems += self._validate_dungeon()
         problems += self._validate_looks()
         problems += self._validate_sounds()
@@ -384,6 +389,14 @@ class GameData:
         if self.realms or any(sc.get("realm") for sc in self.scenes.values()):
             from . import realm
             problems += realm.problems(self)
+        if self.config.get("difficulty") is not None:    # what only a level's change breaks, said of the level
+            from . import difficulty
+
+            def played(data):
+                from . import arcade, realm, rts, sim
+                return ((realm.problems(data) if data.realms else []) + (arcade.problems(data) if data.stages else [])
+                        + (rts.problems(data) if data.skirmishes else []) + (sim.problems(data) if data.sims else []))
+            problems += difficulty.problems_at_levels(self, played)
         if self.demo:
             from . import demo
             problems += demo.problems(self.demo, self)
@@ -456,6 +469,26 @@ class GameData:
             if not fx.known(spec.get("effect")):
                 problems.append("game.json: %s has an unknown effect '%s'" % (key, spec.get("effect")))
         return problems
+
+    def plain(self, table):
+        """A table as the game's files have it, whatever level of difficulty is laid over it now."""
+        return self._plain.get(table, getattr(self, table, None))
+
+    def at_difficulty(self, lid):
+        """The game's tables as they are at a level of its difficulty: the level's ``change`` laid over
+        what the files say (engine/difficulty.py). None, or no level of the game's: as the files say."""
+        from . import difficulty
+        for table, was in self._plain.items():
+            setattr(self, table, was)
+        self._plain, self.difficulty_now = {}, None
+        d = difficulty.of(self.config)
+        if not d.has(lid):
+            return
+        self.difficulty_now = lid
+        for table, patch in d.change(lid).items():
+            if table in difficulty.PLAYED and isinstance(patch, dict) and isinstance(getattr(self, table, None), dict):
+                self._plain[table] = getattr(self, table)
+                setattr(self, table, difficulty.merged(getattr(self, table), patch))
 
     def _validate_modes(self):
         problems = []

@@ -79,6 +79,10 @@ PAPER = (8, 9, 12)                # behind a menu over a picture
 now = time.monotonic              # the clock a menu waits by (tests set their own)
 
 
+HINT_ROWS = 3                                            # the most rows the line about an item takes under a menu
+LABEL_ROWS = 3                                           # and the most a long label takes in the line look
+
+
 def slug(text):
     return re.sub(r"[^a-z0-9]+", "_", str(text).lower()).strip("_")
 
@@ -651,6 +655,14 @@ def wrap(text, width):
     return lines or [""]
 
 
+def clipped(parts, most, width, g):
+    """Wrapped lines, ``most`` of them at the most: the last then ends in the sign that there was more."""
+    if len(parts) <= most:
+        return parts
+    last = parts[most - 1]
+    return parts[:most - 1] + [(last if cells_wide(last) < width else last[:max(0, width - 1)]) + g["ell"]]
+
+
 def glyphs_of(term):
     if term is None:
         return GLYPHS
@@ -885,7 +897,7 @@ def _box(menu, cols, lines, term, bd, numbers, roomy):
     # ---- how tall
     hint_rows = 0
     if hints or any(r.locked or r.hold for r in every):
-        hint_rows = max(1, min(2, max([len(wrap(t, W)) for t in hints] or [1])))
+        hint_rows = max(1, min(HINT_ROWS, max([len(wrap(t, W)) for t in hints] or [1])))
     top_rows = (2 if tabs else 0) + (2 if look == "find" else 0)
     chrome = 2 + top_rows + (1 + hint_rows if hint_rows else 0)
     heights = []
@@ -994,7 +1006,7 @@ def _box(menu, cols, lines, term, bd, numbers, roomy):
         y = b.h - 2 - hint_rows
         rule(y)
         text, how = hint_of(menu, g)
-        for i, part in enumerate(wrap(text, W)[:hint_rows]):
+        for i, part in enumerate(clipped(wrap(text, W), hint_rows, W, g)):
             b.put(2, y + 1 + i, part, how)
     # ---- how much there is
     ok = [n for n, r in enumerate(rows) if r.kind != "head"]
@@ -1030,14 +1042,17 @@ def _line(menu, cols, lines, term, g, numbers, roomy):
     else:
         letters = None
     W = min(W, max(20, cols))
-    hint_rows = max(1, min(2, max([len(wrap(t, W)) for t in hints] or [1]))) if hints or any(r.locked or r.hold for r in every) else 0
+    hint_rows = max(1, min(HINT_ROWS, max([len(wrap(t, W)) for t in hints] or [1]))) if hints or any(r.locked or r.hold for r in every) else 0
     head = (4 if letters else (2 if title else 0)) + 1                       # the title, a gap, a rule
     foot = 1 + (1 + hint_rows if hint_rows else 0)                           # the rail's end; a rule and the hint
     room = max(1, lines - head - 1 - foot)
-    gap = 1 if roomy and 2 * len(rows) - 1 <= room else 0
-    first, last = window(menu, [1 + gap] * len(rows), room + gap, at) if len(rows) * (1 + gap) - gap > room else (0, len(rows))
-    shown = last - first
-    b = Board(W, head + 1 + max(1, shown * (1 + gap) - gap) + foot)
+    room_w = max(4, W - lead - (3 + value_w if value_w else 0))
+    parts = [[r.label.upper()] if r.kind == "head" or cells_wide(r.label) <= room_w
+             else clipped(wrap(r.label.upper(), room_w), LABEL_ROWS, room_w, g) for r in rows]    # a long one goes on
+    tall = [len(p) for p in parts]
+    gap = 1 if roomy and sum(tall) + len(rows) - 1 <= room else 0
+    first, last = window(menu, [h + gap for h in tall], room + gap, at) if sum(tall) + gap * (len(rows) - 1) > room else (0, len(rows))
+    b = Board(W, head + 1 + max(1, sum(tall[first:last]) + gap * (last - first - 1)) + foot)
     y = 0
     if letters:
         for i in range(3):
@@ -1065,13 +1080,14 @@ def _line(menu, cols, lines, term, g, numbers, roomy):
             x = 4
             if numbers:
                 x = b.put(x, y, "%*d. " % (len(str(len(rows))), number), "sel" if sel else "dim")
-            room_w = max(4, W - x - (3 + value_w if value_w else 0))
-            text = r.label.upper()
-            b.put(x, y, text if cells_wide(text) <= room_w else text[:room_w - 1] + g["ell"], style)
+            for i, part in enumerate(parts[n]):
+                if i:
+                    b.put(0, y + i, rail, "frame")
+                b.put(x, y + i, part, style)
             if value_w and (r.kind != "do" or r.note):
                 draw_value(b, W - value_w, y, r, n, sel, False, g, menu, value_w)
-            b.hit(0, y, W, y + 1 + gap, ("item", n))
-        y += 1
+            b.hit(0, y, W, y + tall[n] + gap, ("item", n))
+        y += tall[n]
         if gap and n < last - 1:
             b.put(0, y, rail, "frame")
             y += 1
@@ -1085,7 +1101,7 @@ def _line(menu, cols, lines, term, g, numbers, roomy):
     if hint_rows:
         b.put(0, y + 1, rule_ch * W, "frame")
         text, how = hint_of(menu, g)
-        for i, part in enumerate(wrap(text, W)[:hint_rows]):
+        for i, part in enumerate(clipped(wrap(text, W), hint_rows, W, g)):
             b.put(0, y + 2 + i, part, how)
     return b
 
@@ -1121,7 +1137,7 @@ def _terminal(menu, cols, lines, term, g, numbers):
     W = max(44, 4 + label_w + 2 + state_w + (2 + note_w if note_w else 0), strip,
             cells_wide(title) + cells_wide(status) + 4, min(60, max([cells_wide(t) for t in hints] or [0])))
     W = min(W, max(24, cols))
-    hint_rows = max(1, min(2, max([len(wrap(t, W)) for t in hints] or [1]))) if hints or any(r.locked or r.hold for r in every) else 0
+    hint_rows = max(1, min(HINT_ROWS, max([len(wrap(t, W)) for t in hints] or [1]))) if hints or any(r.locked or r.hold for r in every) else 0
     foot = (1 + hint_rows if hint_rows else 1) + (1 if soft else 0)
     room = max(1, lines - 2 - foot)
     first, last = window(menu, [1] * len(rows), room, at)
@@ -1161,7 +1177,7 @@ def _terminal(menu, cols, lines, term, g, numbers):
         b.put(W - cells_wide(text) - 1, y, text, "dim")
     if hint_rows:
         text, how = hint_of(menu, g)
-        for i, part in enumerate(wrap(text, W)[:hint_rows]):
+        for i, part in enumerate(clipped(wrap(text, W), hint_rows, W, g)):
             b.put(1, y + 1 + i, part, how)
     if soft:                                             # the keys with a name, as a console's soft keys
         x, y = 0, b.h - 1
@@ -1241,7 +1257,7 @@ def _ring(menu, cols, lines, term, g):
     value_w = max([value_wide(rows[n], g) for n in ok] or [0])
     state_w = max([cells_wide(state_of(menu, rows[n])[0]) for n in ok] + [6 if any(rows[n].locked for n in ok) else 0,
                                                                          5 if any(rows[n].hold for n in ok) else 0])
-    foot = 2 + (max(1, min(2, max([len(wrap(t, 52)) for t in hints] or [1])))
+    foot = 2 + (max(1, min(HINT_ROWS, max([len(wrap(t, 52)) for t in hints] or [1])))
                 if hints or any(rows[n].locked or rows[n].hold for n in ok) else 0)
     rh = min(11, lines - 4 - foot)                       # the dial's rows: the title, a rule, a row above and below it
     rh -= 1 - rh % 2
@@ -1345,7 +1361,7 @@ def _ring(menu, cols, lines, term, g):
         text, how = hint_of(menu, g)
         if menu.why_not(cur) and not menu.said:          # on what cannot be chosen: why, before it is asked
             text, how = menu.why_not(cur), "dim"
-        for i, line in enumerate(wrap(text, W - 1)[:foot - 2]):
+        for i, line in enumerate(clipped(wrap(text, W - 1), foot - 2, W - 1, g)):
             b.put(1, y + 2 + i, line, how)
     return b
 
@@ -1519,7 +1535,7 @@ def _cards(menu, cols, lines, term, g):
     tall = 2 + pic_h + 1 + (1 if noted else 0)
     hints = [r.hint for r in every if r.hint] + ([menu.said] if menu.said else [])
     W = max(count * (outer + 1) - 1, cells_wide(title))
-    hint_rows = max(1, min(2, max([len(wrap(t, W)) for t in hints] or [1]))) if hints or any(r.locked or r.hold for r in every) else 0
+    hint_rows = max(1, min(HINT_ROWS, max([len(wrap(t, W)) for t in hints] or [1]))) if hints or any(r.locked or r.hold for r in every) else 0
     head = 2 if title else 0
     room = max(1, (lines - head - hint_rows) // tall)
     bands = (len(rows) + count - 1) // count
@@ -1569,7 +1585,7 @@ def _cards(menu, cols, lines, term, g):
         b.hit(x0, y0, x0 + outer, y0 + tall, ("item", n))
     if hint_rows:
         text, how = hint_of(menu, g)
-        for i, part in enumerate(wrap(text, W)[:hint_rows]):
+        for i, part in enumerate(clipped(wrap(text, W), hint_rows, W, g)):
             b.put(0, b.h - hint_rows + i, part, how)
     return b
 

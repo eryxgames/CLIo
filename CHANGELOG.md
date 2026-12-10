@@ -5,6 +5,26 @@ Notable changes to CLIo. Versions follow [semantic versioning](https://semver.or
 ## Unreleased
 
 ### Added
+- **Levels of difficulty, for any game** (`engine/difficulty.py`). `"difficulty"` in game.json
+  lists a game's levels from the easiest to the hardest, under its own names: each with its
+  `values` (numbers that are variables of the game and names a realm's formulas read), `flags`,
+  `on_start`, a `change` laid over the game's own data (realms, levels, stages, skirmishes,
+  sims, cards, monsters, weapons; and the scenes, items and characters a new game starts
+  from), and what the `score` is multiplied by. Every level gives `harder` (levels above the
+  default) and the flag `difficulty_ID`. The player picks one after the mode
+  (`--difficulty LEVEL` picks it unasked; a mode can fix it); the save keeps it and says it; a
+  realm's reckoning names it. `--check` checks the game again at each level. A realm's
+  `threat_scale` multiplies the strength of what comes. `python -m engine.realm GAME realm N
+  --difficulty LEVEL|all` has the steward play a level.
+- A game's modes and levels are picked with keys where its menus are (`"menus": "bar"`): the
+  names in the list, the line about the one under the cursor below it.
+
+### Changed
+- **Menus cut less.** The line about an item under a menu takes up to three rows (two before),
+  and ends in an ellipsis if it is still cut. In the `line` look a label too long for its row
+  goes on to a second and a third (it was cut at one): the choices of a realm's events read
+  whole on a narrow screen. A card's line under its title takes three rows; a row of the
+  reckoning too wide for the card wraps.
 - **Key fights announced.** A threat with `"herald"` (true, or `title`, `text`, `stake`,
   `button`, `music`) has its fight announced on a card of its own before it is fought, led or
   not: what comes and for what, its strength against the defence, how it fights, who stands with

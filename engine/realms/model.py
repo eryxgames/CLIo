@@ -61,5 +61,24 @@ def inherit(realms):
     return {rid: one(rid) for rid in realms}
 
 
-def make(data, rid, seed=1, state=None):
-    return Realm((getattr(data, "realms", None) or {}).get(rid) or {}, rid, seed, state)
+def make(data, rid, seed=1, state=None, difficulty=None):
+    """The realm of a game. ``difficulty``: the id of the level it is played at (else the one laid over
+    the game's data now, else its default): the realm's formulas read that level's numbers."""
+    from ..difficulty import of
+    levels = of(data)
+    if levels:
+        if levels.has(difficulty) and getattr(data, "difficulty_now", None) != difficulty and hasattr(data, "at_difficulty"):
+            data.at_difficulty(difficulty)
+        difficulty = difficulty if levels.has(difficulty) else (getattr(data, "difficulty_now", None) or levels.default)
+    realm = Realm((getattr(data, "realms", None) or {}).get(rid) or {}, rid, seed, state)
+    told(realm, levels.given(difficulty) if levels else None)
+    return realm
+
+
+def told(realm, given):
+    """The realm told the game's level of difficulty (:meth:`engine.difficulty.Difficulty.given`), or that there is none."""
+    if given:
+        realm.state["difficulty"] = given
+    else:
+        realm.state.pop("difficulty", None)
+    return realm

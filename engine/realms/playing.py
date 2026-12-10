@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .base import ARRANGE, EDGE, HELP, HERO_HELP, MOVES, number
-from .model import Realm
+from .model import Realm, told
 from .steward import answer, tend
 from .telling import hero_lines, map_lines, sheet_lines, song_lines, working_lines, works_lines
 from .screen import VIEWS, keep_screen, menu_over, show, tell, view_of
@@ -487,6 +487,7 @@ def play_scene(game, scene):
     spec = (getattr(game.data, "realms", None) or {}).get(rid) or {}
     kept = w.vars.setdefault("realms", {})
     realm = Realm(spec, rid, w.seed, kept.get(rid) if isinstance(kept.get(rid), dict) else None)
+    told(realm, game.difficulty_given() if hasattr(game, "difficulty_given") else None)
     realm.outer = lambda key: game.word(key, realms=False)
     if realm.state.get("result") in ("won", "lost"):     # played to its end already: the scene is a scene again
         return "played"

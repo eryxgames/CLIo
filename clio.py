@@ -563,6 +563,7 @@ def main(argv=None):
     ap.add_argument("--width", type=int, help="force the layout width in columns")
     ap.add_argument("--seed", type=int, help="random seed (same seed, same dungeon)")
     ap.add_argument("--mode", help="game mode, for games that have several (e.g. story, rogue)")
+    ap.add_argument("--difficulty", metavar="LEVEL", help="the level of difficulty, for games that have them (else the player is asked)")
     ap.add_argument("--logo", help="the CLIo logo the launcher shows (see --looks; also CLIO_LOGO)")
     ap.add_argument("--effect", help="animation for --logo or --banner (see --looks; 'none' for none)")
     ap.add_argument("--looks", action="store_true",
@@ -750,7 +751,13 @@ def main(argv=None):
             settings["scroll_levels"] = True
         if args.sounds:
             settings["sound_set"] = args.sounds
-        game = Game(game_dir, term=term, audio=audio, seed=args.seed, settings=settings, mode=args.mode)
+        game = Game(game_dir, term=term, audio=audio, seed=args.seed, settings=settings, mode=args.mode,
+                    difficulty=args.difficulty)
+        if args.difficulty and not game.levels_of_difficulty.has(args.difficulty):
+            levels = game.levels_of_difficulty.ids
+            print("'%s' has no level of difficulty called '%s'%s." % (
+                game.data.title, args.difficulty, (" (it has: %s)" % ", ".join(levels)) if levels else ""))
+            return 2
         if args.mode and args.mode not in game.modes:
             print("'%s' has no mode called '%s'%s." % (
                 game.data.title, args.mode,

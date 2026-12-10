@@ -4,6 +4,8 @@ from __future__ import annotations
 from .base import TONES, number
 from .telling import song_lines, strip_marks
 
+SUB_ROWS = 3                                             # rows the line under a card's title may take
+
 
 def card_rows(title, lines, w, h, unicode=True, ink=(255, 176, 40), sub=""):
     """A card as ``h`` rows of ``w`` cells ``(char, fg, bg)``: the title in line letters where they fit
@@ -32,7 +34,7 @@ def card_rows(title, lines, w, h, unicode=True, ink=(255, 176, 40), sub=""):
         put(max(0, (w - len(title)) // 2), y, title.upper()[:w], ink)
         y += 2
     if sub:
-        for part in wrap(sub, max(20, w - 8))[:2]:
+        for part in wrap(sub, max(20, w - 8))[:SUB_ROWS]:
             put(max(0, (w - len(part)) // 2), y, part, dim)
             y += 1
         y += 1
@@ -43,12 +45,20 @@ def card_rows(title, lines, w, h, unicode=True, ink=(255, 176, 40), sub=""):
         if not text:
             y += 1
             continue
-        for part in ([text[:w - left]] if tone == "row" else wrap(text, min(w - 4, 76))):
+        for part in line_parts(text, tone, w, left):
             if y >= h:
                 break
             put(left, y, part, tones.get(tone, soft))
             y += 1
     return rows
+
+
+def line_parts(text, tone, w, left):
+    """A card's line as the rows it takes: wrapped to the width; a table's row as it is, while it fits."""
+    from ..menu import wrap
+    if tone == "row" and len(text) <= w - left:
+        return [text]
+    return wrap(text, max(8, min(w - 4, 76)))
 
 
 def card_pages(title, lines, w, h, unicode=True, sub=""):
@@ -57,10 +67,10 @@ def card_pages(title, lines, w, h, unicode=True, sub=""):
     from ..banner import line_rows
     from ..menu import wrap
     big = unicode and len(line_rows(title)[0][0]) <= w - 4 and h >= 12
-    room = max(3, h - (5 if big else 3) - ((min(2, len(wrap(sub, max(20, w - 8)))) + 1) if sub else 0))
+    room = max(3, h - (5 if big else 3) - ((min(SUB_ROWS, len(wrap(sub, max(20, w - 8)))) + 1) if sub else 0))
     pages, page, used = [], [], 0
     for n, (text, tone) in enumerate(lines):
-        tall = 1 if (not text or tone == "row") else max(1, len(wrap(text, min(w - 4, 76))))
+        tall = max(1, len(line_parts(text, tone, w, max(2, (w - min(w - 4, 76)) // 2)))) if text else 1
         ahead = 0
         if tone == "head" and n + 1 < len(lines):        # (a heading goes with what it heads)
             nxt = lines[n + 1]
@@ -151,8 +161,10 @@ def herald_lines(realm, coming, sid, band, defence):
 def reckoning_lines(realm):
     """The end of a realm as a card's lines: how it stood in numbers, what it changed, who is sung."""
     lines = []
-    for name, value in realm.tally_rows():
-        lines.append(("%-28s %s" % (name, value), "row"))
+    rows = realm.tally_rows()
+    wide = min(28, max([len(name) for name, _v in rows] or [0]) + 2)
+    for name, value in rows:
+        lines.append(("%-*s %s" % (wide, name, value), "row"))
     legacy = realm.legacy()
     if legacy:
         lines += [("", None), (realm.fill(str(realm.spec.get("legacy_name") or "What it changed")), "head")]

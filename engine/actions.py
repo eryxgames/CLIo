@@ -1651,6 +1651,8 @@ class Actions:
                 if e.get("class"):
                     who += " the %s" % e["class"]
                 bits = []
+                if e.get("difficulty"):
+                    bits.append(str(e["difficulty"]))
                 if e.get("depth"):
                     bits.append("depth %d" % e["depth"])
                 if e.get("level"):

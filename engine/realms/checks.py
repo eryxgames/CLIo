@@ -4,7 +4,7 @@ from __future__ import annotations
 from ..sim import FormulaError, formula
 from ..ui import NAMED
 from .base import MOVES, RESERVED, RISES, TONES, TOP, as_list, name_of
-from .model import Realm
+from .model import Realm, told
 from .checks_more import More
 from .screen import named_layout
 
@@ -39,6 +39,9 @@ class Check(More):
         if "like" in spec:
             out.append("%s: is like '%s', which is no other realm (or is like it in a circle)" % (where, spec["like"]))
         r = self.r = Realm(spec, self.rid)
+        from ..difficulty import of
+        levels = of(data)                                # the game's levels of difficulty: their numbers are names too
+        told(r, levels.given(getattr(data, "difficulty_now", None) or levels.default) if levels else None)
 
         def gather(node):
             if isinstance(node, dict):
@@ -69,9 +72,10 @@ class Check(More):
             out.append("%s: calendar seasons should be a list of names" % where)
         if spec.get("tides") and not r.levels:
             out.append("%s: tides need levels (a list of names)" % where)
-        names = self.known = r.names()
+        names = self.known = r.names() | levels.names()
         taken = self.taken = {}
-        for group, keys in (("a stock", r.stocks), ("a work", r.works), ("a value", r.values),
+        for group, keys in (("a number of the game's difficulty", levels.names()),
+                            ("a stock", r.stocks), ("a work", r.works), ("a value", r.values),
                             ("a season", [name_of(x) for x in r.seasons]), ("a tide", [name_of(x) for x in r.levels]),
                             ("a word of the engine's", RESERVED),
                             ("a work's hands", [k + "_hands" for k in r.works])):
@@ -244,6 +248,7 @@ class Check(More):
     def threats(self):
         """Threats."""
         out, where, r, spec, read, effects = self.out, self.where, self.r, self.spec, self.read, self.effects
+        read("threat_scale", spec.get("threat_scale"))
         for k, t in (spec.get("threats") or {}).items():
             what = "threat '%s'" % k
             if not isinstance(t, dict):

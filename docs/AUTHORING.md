@@ -1103,6 +1103,54 @@ when set); the number is its weight.
 best runs of every mode. `records` shows the table. It lives next to the saved games, in
 `records.dat`.
 
+### Difficulty
+
+A game that wants levels of difficulty lists them in `game.json`, from the easiest to the
+hardest. Their names are the game's own - easy, normal, hard; recruit, soldier, commander -
+and so is what rises with them:
+
+```json
+"difficulty": {
+  "name": "Rank",
+  "prompt": "At what rank?",
+  "default": "soldier",
+  "values": {"threat": 1, "hunger": 1},
+  "levels": {
+    "recruit":   {"name": "Recruit", "description": "Fewer wolves.", "values": {"threat": 0.8}, "score": 0.75},
+    "soldier":   {"name": "Soldier", "description": "The ford as it is."},
+    "commander": {"name": "Commander", "description": "More wolves, less to eat.", "score": 1.5,
+                  "values": {"threat": 1.3, "hunger": 1.2}, "flags": ["hard_winter"],
+                  "change": {"realms": {"ford": {"stocks": {"food": {"start": 9}}}}}}
+  }
+}
+```
+
+The player picks one when a new game begins, after the mode (`--difficulty commander` on the
+command line picks it unasked); the saved game keeps it and says it. `default` is the level
+the game is written at - the middle one unless it is said - and where the cursor starts.
+`"levels": ["easy", "normal", "hard"]` is enough for a game that only reads `harder`.
+
+| Key | Meaning |
+| --- | --- |
+| `name`, `prompt` | What the game calls it ("Difficulty") and asks ("How hard?"). |
+| `values` | The game's numbers that change with the level, as they are at the default. |
+| a level's `name`, `description` | Shown in the menu. `text`: a line said when it is chosen. |
+| a level's `values` | Its own numbers, over those. Each is a variable of the game by that name (conditions and texts read it), and a name every formula of a [realm](#realms-strategy-by-turns) can read. |
+| `flags`, `on_start` | Flags set and effects run when the game begins, after the game's and the mode's own. |
+| `change` | The game's own data as it is at this level, laid over what its files say: `realms`, `levels`, `stages`, `skirmishes`, `sims`, `cards`, `monsters`, `weapons` (by id, then whatever is to be different: an object goes into the object under it, anything else replaces it), and `scenes`, `items`, `characters` as a new game starts from them. |
+| `score` | What the [score](#game-modes-scores-and-records) is multiplied by. |
+
+Every level also sets the variable `difficulty` (its id), the flag `difficulty_<id>`, and
+`harder`: how many levels above the default it is (-1, 0, 1...), for a game that would
+sooner write one formula than three numbers - `"strength": "4 + 2 * harder"`. In a realm's
+formulas `difficulty` is the level's place from 1. A realm's `"threat_scale"` (a formula)
+multiplies the strength of everything that comes: `"threat_scale": "threat"`.
+
+A mode can fix the level (`"difficulty": "commander"`) or have none asked
+(`"difficulty": false`: the default). `--check` reads the levels, and checks the game again
+as each level's `change` leaves it. `python -m engine.realm GAME realm 12 --difficulty all`
+has the steward play a realm at every level, to see what the numbers do.
+
 ## The editor
 
 ```

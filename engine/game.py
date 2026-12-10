@@ -32,7 +32,7 @@ FREE_VERBS = {"look", "examine", "inventory", "map", "journal", "stats", "help",
 
 
 class Game(Actions):
-    def __init__(self, game_dir, term=None, audio=None, seed=None, settings=None, mode=None):
+    def __init__(self, game_dir, term=None, audio=None, seed=None, settings=None, mode=None, difficulty=None):
         self.data = GameData(game_dir)
         self.term = term or Term()
         self.settings = {"art": True, "hud": True, "brief": False}
@@ -73,6 +73,7 @@ class Game(Actions):
         self.last_command = ""
         self.seed = seed
         self.mode_request = mode        # a game mode asked for up front (else the player is asked)
+        self.difficulty_request = difficulty             # and a level of difficulty
         self.started = False
         self.save_dir = None
         self._in_turn = False
@@ -82,6 +83,7 @@ class Game(Actions):
     # setup
     # ------------------------------------------------------------------ #
     def new_world(self, seed=None):
+        self.data.at_difficulty(None)                    # the game as its files have it, till a level is set
         self.world = World(self.data, seed)
         self.over = None
         self.started = False
@@ -157,15 +159,98 @@ class Game(Actions):
         elif len(ids) == 1:
             mid = ids[0]
         else:
-            ui = self.ui
-            labels = ["{key}%s{/} {hint}%s{/} %s" % (modes[m].get("name", m), ui.g("dot"),
-                                                     modes[m].get("description", "")) for m in ids]
-            pick = ui.menu(labels, title=self.cfg.get("mode_prompt", "How will you play?"), cancel=False)
+            pick = self.pick(self.cfg.get("mode_prompt", "How will you play?"),
+                             [(str(modes[m].get("name", m)), str(modes[m].get("description", ""))) for m in ids])
             mid = ids[pick or 0]
             self.audio.sfx("select")
         self.set_mode(mid)
         if modes[mid].get("text"):
             self.say(modes[mid]["text"], "story")
+
+    # ------------------------------------------------------------------ #
+    # difficulty (engine/difficulty.py): the game's named levels, easiest first
+    # ------------------------------------------------------------------ #
+    @property
+    def levels_of_difficulty(self):
+        from . import difficulty
+        return difficulty.of(self.cfg)
+
+    @property
+    def difficulty(self):
+        """The id of the level this game is played at, or None for a game with none."""
+        d = self.levels_of_difficulty
+        if not d:
+            return None
+        lid = self.world.vars.get("difficulty")
+        return lid if d.has(lid) else d.default
+
+    def difficulty_given(self):
+        """The level as plain data (id, name, rank, harder, values, score), for a part with a state of its own."""
+        d = self.levels_of_difficulty
+        return d.given(self.difficulty) if d else None
+
+    def set_difficulty(self, lid, fresh=True):
+        """Play at a level. ``fresh``: a new game, whose variables, flags and world the level sets; else
+        (a game loaded) only the game's tables are laid as they were for it."""
+        from . import difficulty
+        d = self.levels_of_difficulty
+        if not d:
+            return
+        lid = lid if d.has(lid) else d.default
+        self.data.at_difficulty(lid)
+        if not fresh:
+            return
+        w = self.world
+        w.vars["difficulty"] = lid
+        w.vars["harder"] = d.harder(lid)
+        w.vars.update(d.values(lid))
+        w.flags["difficulty_%s" % lid] = True
+        for flag in d.flags(lid):
+            w.flags[flag] = True
+        for table, patch in d.change(lid).items():       # the world a new game starts from
+            if table in difficulty.WORLD and isinstance(patch, dict) and isinstance(getattr(w, table, None), dict):
+                setattr(w, table, difficulty.merged(getattr(w, table), {k: v for k, v in patch.items()
+                                                                        if k in getattr(w, table)}))
+
+    def choose_difficulty(self):
+        """Settle the level: the one asked for, the one the mode fixes, the only one, or the player's pick."""
+        d = self.levels_of_difficulty
+        if not d:
+            return
+        fixed = self.mode_spec.get("difficulty")
+        if d.has(self.difficulty_request):
+            lid = self.difficulty_request
+        elif fixed is False:                             # this way of playing has no levels: the default, unasked
+            lid = d.default
+        elif d.has(fixed):
+            lid = fixed
+        elif len(d.ids) == 1 or not (self.term.interactive or self.difficulty_request == "?"):
+            lid = d.default                              # (a script that never heard of levels plays the default)
+        else:
+            lid = self.pick(d.prompt, [(d.name(k), d.about(k)) for k in d.ids], d.ids.index(d.default))
+            lid = d.ids[lid]
+            self.audio.sfx("select")
+        self.set_difficulty(lid)
+        if d.spec(lid).get("text"):
+            self.say(d.spec(lid)["text"], "story")
+
+    def pick(self, title, options, at=0):
+        """One of a few named things, each with a line about it: ``[(name, about), ...]``. With keys where
+        the game's menus are (the line about it under the list), else a numbered list. Its number from 0."""
+        ui = self.ui
+        from . import menu as menus
+        if ui.menus == "bar" and menus.able(ui):
+            m = menus.Menu(title=str(title).rstrip(":"), cancel=False, look=getattr(ui, "menu_look", None) or "bar",
+                           items=[menus.Item(id=str(n), label=name, hint=about) for n, (name, about) in enumerate(options)])
+            m.to(at)
+            ui.gap()
+            got = menus.inline(ui, m, None, None)
+            ui._last = "text"
+            return int(got.id) if got is not None else at
+        labels = ["{key}%s{/}%s" % (name, (" {hint}%s{/} %s" % (ui.g("dot"), about)) if about else "")
+                  for name, about in options]
+        got = ui.menu(labels, title=title, cancel=False)
+        return at if got is None else got
 
     # ------------------------------------------------------------------ #
     # text helpers
@@ -996,6 +1081,9 @@ class Game(Actions):
                 blob = read_save(path)
                 mode = (blob.get("vars") or {}).get("mode")
                 bits = [self.modes[mode].get("name", mode)] if mode in self.modes else []
+                level = (blob.get("vars") or {}).get("difficulty")
+                if self.levels_of_difficulty.has(level):
+                    bits.append(self.levels_of_difficulty.name(level))
                 who = (blob.get("player") or {}).get("name")
                 if who and self.cfg.get("character_creation"):
                     bits.append(str(who))
@@ -1042,10 +1130,12 @@ class Game(Actions):
                 self.say("No scene plays level, stage, skirmish, sim or realm '%s'." % jump, "error")
             else:
                 self.started = True
+                self.set_difficulty(self.difficulty_request)
                 self.world.scene_id = sid
                 self.enter_scene(sid, quiet=True, first=True)
                 return
         self.choose_mode()
+        self.choose_difficulty()
         cc = cfg.get("character_creation")
         if cc:
             self.create_character(cc)
@@ -1056,6 +1146,9 @@ class Game(Actions):
             conditions.run(cfg["on_start"], self)
         if self.mode_spec.get("on_start"):
             conditions.run(self.mode_spec["on_start"], self)
+        level = self.levels_of_difficulty.spec(self.difficulty)
+        if level.get("on_start"):
+            conditions.run(level["on_start"], self)
         self.quests.update()
         if not self.over:
             self.enter_scene(self.world.scene_id, first=True)
@@ -1174,6 +1267,7 @@ class Game(Actions):
             pts = records.score(self)
             p = w.player
             entry = {"score": pts, "name": p.get("name", ""), "class": p.get("class_name", ""),
+                     "difficulty": self.levels_of_difficulty.name(self.difficulty) if self.difficulty else "",
                      "level": p.get("level", 0) if self.cfg.get("rpg") else 0,
                      "depth": int(w.vars.get("depth", 0) or 0), "turns": w.turn,
                      "result": kind, "note": self.run_note(kind), "seed": w.seed}
@@ -1260,6 +1354,7 @@ class Game(Actions):
         self.over = None
         self.started = True
         self.battle = None
+        self.set_difficulty(self.world.vars.get("difficulty"), fresh=False)   # its tables, as they were for it
         self.audio.sfx("save")
         if self.world.scene.get("level"):                # saved in a first-person level: it plays on from there
             from . import level

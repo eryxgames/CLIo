@@ -94,12 +94,19 @@ class Threats:
                 s["sites"].setdefault(sid, {})["held"] = {"id": coming["id"], "strength": coming["strength"]}
             self.do(t.get("on_reached"), news)
 
+    def threat_scale(self, e=None):
+        """What every threat's strength is multiplied by as it is sighted: the realm's ``threat_scale``
+        (a formula; 1). A game with levels of difficulty reads one of their numbers here."""
+        if self.spec.get("threat_scale") is None:
+            return 1.0
+        return max(0.0, float(self.f(self.spec["threat_scale"])(e if e is not None else self.env())))
+
     def sight(self, tid, news, e):
         t = self.threats.get(tid)
         s = self.state
         if not t or any(c["id"] == tid for c in s["coming"]):
             return
-        strength = max(1, int(round(self.f(t.get("strength", 1))(e))))
+        strength = max(1, int(round(self.f(t.get("strength", 1))(e) * self.threat_scale(e))))
         warn = max(0, int(t.get("warn", 1)))
         dest = t.get("to") if t.get("to") in self.sites else self.hold
         route = self.route(t.get("from"), dest) if t.get("from") in self.sites else None

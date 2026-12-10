@@ -105,6 +105,7 @@ engine/
                      following, workings, threats, fights, season, songs, battle, meetings, reckoning; around
                      it steward, telling, chart, screen, field, cards, ordermenu, playing, checks (and
                      checks_more), cli; base.py is what they share
+  difficulty.py      a game's levels of difficulty: their names, numbers, and what each changes in its data
   vector.py          vector displays: 3D in lines (wire and hidden-line), dots or strokes, afterglow
   cues.py            cue sheets (Playhead's): what a screen does with the sound, from a file or a song's notes
   menu.py            menus: items and values, looks (bar, tabs, find, line, terminal, cards, ring, wheel, lines), frames
@@ -134,7 +135,7 @@ guide.
 ## Tests
 
 ```
-python -m unittest discover -s tests     # 1275 tests, a few minutes
+python -m unittest discover -s tests     # 1287 tests, a few minutes
 python -m engine.vector                  # the vector display's reel (Ctrl-C ends)
 python -m engine.realm templates/realm 8 # a steward plays the realm starter over eight seeds
 python tests/bot.py 30                   # an automatic player runs the dungeon 30x per class

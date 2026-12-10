@@ -16,6 +16,7 @@
   "engine/data.py",
   "engine/demo.py",
   "engine/dialogue.py",
+  "engine/difficulty.py",
   "engine/downloads.py",
   "engine/ending.py",
   "engine/firstperson.py",

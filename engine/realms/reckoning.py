@@ -17,7 +17,13 @@ class Reckoning:
             return []
         spec = spec if isinstance(spec, dict) else {}
         s = self.state
-        out = [("Seasons", "%d%s" % (s["turn"], " of %d" % self.length if self.length else "")),
+        hard = s.get("difficulty") if isinstance(s.get("difficulty"), dict) else {}
+        out = []
+        if hard.get("name"):                             # the level it was played at, and what it is worth
+            worth = float(hard.get("score") or 1)
+            out.append((str(hard.get("label") or "Difficulty"), str(hard["name"])
+                        + ("" if worth == 1 else " (score x %s)" % number(worth))))
+        out += [("Seasons", "%d%s" % (s["turn"], " of %d" % self.length if self.length else "")),
                (self.folk_name().capitalize(), "%d (the most there were: %d)" % (s["people"], max(s.get("peak", 0), s["people"])))]
         fights = s.get("fought") if isinstance(s.get("fought"), list) else []
         if fights:

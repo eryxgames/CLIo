@@ -39,7 +39,7 @@ class Session:
     """A game driven by a list of commands instead of a keyboard."""
 
     def __init__(self, name, commands=(), seed=1, width=80, color=0, unicode=True, record_audio=False,
-                 mode=None):
+                 mode=None, difficulty=None):
         self.out = io.StringIO()
         self.queue = list(commands)
         # env={}: the result must not depend on the TERM, NO_COLOR... of whoever runs the tests
@@ -52,6 +52,8 @@ class Session:
         if mode is None:
             mode = next(iter(self.game.modes), None)
         self.game.mode_request = None if mode == "?" else mode
+        # difficulty: None plays the game's default level without asking; "?" lets the script answer; else that level
+        self.game.difficulty_request = difficulty
 
     def _next(self, prompt):
         if not self.queue:

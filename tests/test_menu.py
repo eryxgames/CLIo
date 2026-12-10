@@ -524,6 +524,32 @@ class LineTests(unittest.TestCase):
         said = M.board(keys(self.realm(), "end", "enter"), 76, 24)
         self.assertIn("It is under water.", said.plain()[-1])
 
+    def test_a_long_label_goes_on_and_the_line_about_it_takes_three_rows(self):
+        long = "Feed them, hear them out, and send them along the road with a guide who knows the fords."
+        about = ("What comes to the wall comes weaker, the households eat less, and dread gathers slowly: for a "
+                 "first telling, or a quiet one, or one told to children who ought to be asleep by now, and are not.")
+        m = Menu(look="line", cancel=False, items=[{"id": "a", "label": "Open the gate.", "hint": about},
+                                                   {"id": "b", "label": long}, {"id": "c", "label": long * 3}])
+        b = M.board(m, 40, 24)
+        text = b.plain()
+        self.assertTrue(all(len(row) <= 40 for row in text))
+        self.assertEqual(text[1:4], ["┏━╸", "┣━╸ OPEN THE GATE.", "┃   FEED THEM, HEAR THEM OUT, AND SEND"])
+        self.assertEqual(text[4:6], ["┃   THEM ALONG THE ROAD WITH A GUIDE WHO", "┃   KNOWS THE FORDS."])
+        self.assertEqual(len([row for row in text[6:9] if row.startswith("┃   ")]), 3)    # three rows, then no more
+        self.assertTrue(text[8].endswith("…") and text[9] == "┗━╸")
+        self.assertEqual((b.at(6, 3), b.at(6, 5), b.at(6, 6), b.at(6, 8)), (("item", 1),) * 2 + (("item", 2),) * 2)
+        self.assertEqual(len(text) - 11, 3)                                  # the line about it: three rows
+        self.assertTrue(text[-1].endswith("…") and text[-3].startswith("What comes to the wall"))
+        self.assertEqual(M.clipped(["a", "b"], 3, 5, M.GLYPHS), ["a", "b"])
+        self.assertEqual(M.clipped(["one", "three", "five"], 2, 5, M.GLYPHS), ["one", "thre…"])
+        for look in ("bar", "terminal"):                                     # in the other looks too
+            rows = M.board(Menu(look=look, cancel=False, items=[{"id": "a", "label": "Go", "hint": about}]), 44, 24).plain()
+            self.assertEqual(sum(1 for row in rows if any(w in row for w in ("What comes", "eat less", "telling"))), 3, look)
+        rows = M.board(Menu(look="cards", cancel=False, items=[{"id": "a", "label": "Go", "hint": about}]), 44, 24).plain()
+        self.assertEqual((rows[3], len(rows), rows[-1][-1]), ("What comes to", 6, "…"))
+        wide = M.board(m, 120, 24).plain()                                   # where there is room, a row each
+        self.assertIn("┃   " + long.upper(), wide)
+
     def test_where_it_does_not_fit_or_the_font_has_not_the_lines(self):
         narrow = M.board(self.realm(), 30, 24).plain()
         self.assertEqual(narrow[0], "GORDIAN MOON")                          # no room for the letters

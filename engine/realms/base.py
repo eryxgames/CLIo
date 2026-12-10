@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 
-RESERVED = ("people", "idle", "busy", "turn", "season", "year", "left", "length", "tide", "works")
+RESERVED = ("people", "idle", "busy", "turn", "season", "year", "left", "length", "tide", "works", "harder", "difficulty")
 ORDERS = {"build": 1, "find": 1}
 ODDS = ((0.95, "sure to hold"), (0.7, "likely to hold"), (0.4, "it could go either way"),
         (0.1, "unlikely to hold"), (-1.0, "no hope of holding"))

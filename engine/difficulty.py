@@ -30,6 +30,11 @@ What a level gives a game, whatever kind of game it is:
   :data:`PLAYED` (read when a scene begins to play, so a load brings them back) and of
   :data:`WORLD` (the world a new game starts from).
 * ``score``: what the game's score is multiplied by.
+* ``after``: a level (or a list of them) a game must have been **won** at before this one is shown
+  to be picked; ``after_played``: the same for a game played to its end, won or lost. What has
+  been finished is kept beside the saved games (:data:`FILE`), not in them: it outlasts every game.
+  ``opened``: the line said when a finished game opens it.
+* ``text``: the line said when it is picked.
 
 This module knows the levels; :class:`engine.game.Game` asks which and sets it, and
 :meth:`engine.data.GameData.at_difficulty` lays a level's ``change`` over the game's tables.
@@ -37,7 +42,10 @@ This module knows the levels; :class:`engine.game.Game` asks which and sets it, 
 from __future__ import annotations
 
 import copy
+import json
+import os
 
+FILE = "progress.dat"                                    # what the player has finished, beside the saved games
 PLAYED = ("realms", "levels", "stages", "skirmishes", "sims", "cards", "monsters", "weapons")
 WORLD = ("scenes", "items", "characters")
 OWN = ("harder", "difficulty")                           # the names every level gives
@@ -124,6 +132,26 @@ class Difficulty:
         c = self.spec(lid).get("change")
         return c if isinstance(c, dict) else {}
 
+    def needs(self, lid):
+        """What must be finished before a level is shown: ``(won at these, played to the end at these)``."""
+        spec = self.spec(lid)
+
+        def ids(key):
+            v = spec.get(key)
+            return [str(x) for x in ([v] if isinstance(v, str) else v if isinstance(v, list) else [])]
+        return ids("after"), ids("after_played")
+
+    def open(self, lid, done=None):
+        """Whether a level may be picked, by what has been finished (:func:`finished`)."""
+        if lid not in self.levels:
+            return False
+        done = done or {}
+        won, played = self.needs(lid)
+        return all(k in (done.get("won") or []) for k in won) and all(k in (done.get("played") or []) for k in played)
+
+    def open_ids(self, done=None):
+        return [k for k in self.ids if self.open(k, done)]
+
     def given(self, lid):
         """What a part of the engine that keeps its own state is handed: plain data, fit for a save."""
         if lid not in self.levels:
@@ -136,6 +164,48 @@ def of(config):
     """The levels of a game by its game.json (or its GameData)."""
     config = getattr(config, "config", config)
     return Difficulty((config or {}).get("difficulty") if isinstance(config, dict) else None)
+
+
+def finished(folder):
+    """What has been finished in a game, by the file beside its saves: ``{"won": [ids], "played": [ids]}``."""
+    out = {"won": [], "played": []}
+    try:
+        with open(os.path.join(folder, FILE), "r", encoding="utf-8") as f:
+            blob = json.load(f)
+        got = blob.get("difficulty") if isinstance(blob, dict) else None
+        for key in out:
+            out[key] = [str(x) for x in (got or {}).get(key, []) if isinstance(x, str)]
+    except (OSError, ValueError, AttributeError):
+        pass
+    return out
+
+
+def finish(folder, levels, lid, won):
+    """A game at a level is over: kept. Returns the levels this opens (ids), in their order."""
+    if not levels or not levels.has(lid):
+        return []
+    done = finished(folder)
+    before = levels.open_ids(done)
+    for key in (("played", "won") if won else ("played",)):
+        if lid not in done[key]:
+            done[key].append(lid)
+    try:
+        path = os.path.join(folder, FILE)
+        blob = {}
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                blob = json.load(f)
+        except (OSError, ValueError):
+            pass
+        blob = blob if isinstance(blob, dict) else {}
+        blob["difficulty"] = done
+        os.makedirs(folder, exist_ok=True)
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(blob, f, indent=1)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        return []
+    return [k for k in levels.open_ids(done) if k not in before]
 
 
 def problems(data):
@@ -187,6 +257,19 @@ def problems(data):
             out.append("%s: flags should be a name or a list of names" % where)
         if spec.get("on_start") is not None and not isinstance(spec["on_start"], (list, dict)):
             out.append("%s: on_start should be a list of effects" % where)
+        for key in ("after", "after_played"):
+            v = spec.get(key)
+            if v is None:
+                continue
+            ids = [v] if isinstance(v, str) else v if isinstance(v, list) else None
+            if ids is None or not all(isinstance(x, str) for x in ids):
+                out.append("%s: %s should be a level's id, or a list of them" % (where, key))
+                continue
+            for x in ids:
+                if x not in d.levels:
+                    out.append("%s: %s names '%s', which is none of the levels (%s)" % (where, key, x, ", ".join(d.ids)))
+                elif x == lid:
+                    out.append("%s: %s names itself: it could never be opened" % (where, key))
         change = spec.get("change")
         if change is None:
             continue
@@ -204,6 +287,8 @@ def problems(data):
             for key in patch:
                 if isinstance(plain, dict) and key not in plain:
                     out.append("%s: change %s names '%s', which the game has not" % (where, table, key))
+    if d.default and not d.open(d.default):
+        out.append("difficulty: its default '%s' waits on another level (after): nothing could be picked first" % d.default)
     for mid, mode in ((getattr(data, "config", None) or {}).get("modes") or {}).items():
         fixed = mode.get("difficulty") if isinstance(mode, dict) else None
         if fixed not in (None, False, True) and fixed not in d.levels:

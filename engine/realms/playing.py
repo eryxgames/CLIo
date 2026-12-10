@@ -11,17 +11,18 @@ from .field import lead
 from .ordermenu import hands_menu, orders_menu, work_items, works_rows
 
 
-def play(realm, ui, read, save=None, audio=None, after=None, menu=None):
+def play(realm, ui, read, save=None, audio=None, after=None, menu=None, anew=False):
     """A realm at a prompt: orders typed or chosen from the menu, a season at a time. Returns won, lost,
-    quit or load. In the ``screen`` view its panels are kept at the top of the screen meanwhile."""
+    quit, load or (where ``anew``: a new game can be begun from here) new. In the ``screen`` view its
+    panels are kept at the top of the screen meanwhile."""
     try:
-        return play_on(realm, ui, read, save, audio, after, menu)
+        return play_on(realm, ui, read, save, audio, after, menu, anew)
     finally:
         if ui.term.pinned and ui.term.pin_n > 1:         # the screen is the game's again
             ui.term.unpin()
 
 
-def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None):
+def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None, anew=False):
     s = realm.state
 
     def say(text, role="default", indent=" "):
@@ -126,7 +127,12 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None):
         if field:                                        # fought on a field: lanes, a reserve, captains
             if ask([field["lead"] or "Lead it: the field, round by round", field["leave"] or "Leave it to them"]) == 1:
                 return 0
-            worth = lead(ui, r, r.battle_open(coming, sid, band, defence), say, ask)
+            b = r.battle_open(coming, sid, band, defence)
+            worth = lead(ui, r, b, say, ask)
+            for hid, wid in b["used"]:                   # what was worked in it counts as a working done
+                if hid in s.get("heroes", {}):
+                    r.tally(hid, "workings")
+                    r.train(hid, r.workings[wid].get("trains"), news)
             say("%s." % ("The day leans your way" if worth > 0 else "The day leans their way" if worth < 0
                          else "It hangs even"), "hint")
             return worth / EDGE
@@ -187,7 +193,7 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None):
                 say(text, "hint", "   ")
         return rows
 
-    helps = HELP + (HERO_HELP if realm.heroes else "")
+    helps = (HELP if anew else HELP.replace("{key}new{/} {hint}(a new game){/} ", "")) + (HERO_HELP if realm.heroes else "")
     arts = sorted({str(w.get("verb") or "use") for w in realm.workings.values()})    # the words workings are done by
     if realm.workings:
         helps += " " + " ".join("{key}%s{/} hero working" % v for v in arts) + " {key}workings{/}"
@@ -236,6 +242,10 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None):
         verb, rest = words[0].lower(), words[1:]
         if verb in ("quit", "q", "exit"):
             return "quit"
+        if verb in ("new", "restart") and anew:          # a new game, from the title: asked first
+            if not ui.term.interactive or ui.confirm("Begin a new game? This one stays as it was last saved."):
+                return "new"
+            continue
         if verb in ("songs", "song") and realm.spec.get("songs"):
             for text, role, ind in song_lines(realm) or [("Nobody is sung of yet.", "hint", " ")]:
                 say(text, role, ind)
@@ -453,7 +463,7 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None):
                 "hint")
         elif verb in ("menu", "options", "settings") and menu:
             act = menu("menu" if verb == "menu" else "options")
-            if act in ("quit", "load"):
+            if act in ("quit", "load") or (act == "new" and anew):
                 return act
             if act == "save" and save:
                 save()
@@ -512,7 +522,7 @@ def play_scene(game, scene):
         if word == "options":
             menus.show(ui, menus.options(game))
             return None
-        got = menus.show(ui, menus.game_menu(game, ("save", "load", "help", "quit")))
+        got = menus.show(ui, menus.game_menu(game, ("save", "load", "new", "help", "quit")))
         return got.id if got is not None else None
 
     def after(r):                                        # a season is a turn of the game: its triggers and quests
@@ -524,7 +534,10 @@ def play_scene(game, scene):
             r.state["result"] = "quit"
 
     while True:
-        outcome = play(realm, ui, read, save=game.save_slot, audio=game.audio, after=after, menu=menu)
+        outcome = play(realm, ui, read, save=game.save_slot, audio=game.audio, after=after, menu=menu, anew=True)
+        if outcome == "new":                             # a new game: the title, and the game's questions again
+            game.begin_anew()
+            return "new"
         if outcome != "load":
             break
         if getattr(game, "permadeath", False):

@@ -69,7 +69,9 @@ def field_rows(realm, b, w, h, unicode=True, ink=(255, 176, 40), plan=None):
         put(x, mid, own * min(bar, cells), good)
         put(x + min(bar, cells) + 1, mid, number(ours), good)
         y = mid + 1
-        here = [realm.hero_name(hid) for hid, at in b["captains"].items() if at == lane]
+        did = {hid: wid for hid, wid, _at in (last.get("works") or [])} if not plan else {}
+        here = [realm.hero_name(hid) + (": " + realm.label(did[hid]).lower() if hid in did else "")
+                for hid, at in b["captains"].items() if at == lane]
         if here:
             put(x, y, ("%s %s" % (hero, ", ".join(here)))[:col - 1], cool)
             y += 1
@@ -106,6 +108,14 @@ def round_words(realm, b, short=False):
     tail = ""
     if plan["move"] == "feint":
         tail = " It was a feint: the weight came at %s." % b["names"][plan["at"]]
+    for hid, wid, lane in last.get("works") or []:      # what the captains worked, each in its own words
+        does = realm.field_working(wid, hid)
+        realm._band, was = [hid], realm._band
+        try:
+            tail += " " + realm.fill(does["say"] or "{Who}: %s, at {lane}." % realm.label(wid).lower()).replace(
+                "{lane}", b["names"][lane])
+        finally:
+            realm._band = was
     if short:
         text = ", ".join(bits) + "."
         return text[:1].upper() + text[1:]
@@ -138,14 +148,24 @@ def lead(ui, realm, b, say, ask):
     try:
         while not realm.battle_over(b):
             plan = realm.battle_plan(b)
+            can = {hid: realm.field_workings(b, hid) for hid in b["captains"]}
+            can = {hid: wids for hid, wids in can.items() if wids}
+
+            def about(hid, wid=None):                    # what a captain's workings do, or the one chosen
+                return "  ".join("%s: %s" % (realm.label(k), realm.fill(realm.field_working(k, hid)["text"]))
+                                 for k in ([wid] if wid else can[hid]))
             if screen is not None:
-                state = {"art": None}
+                state = {"art": None, "works": {}}
 
                 def moved(item, b=b, state=state):
                     if item.id.startswith("cap:"):
                         b["captains"][item.id[4:]] = item.value
                     elif item.id == "art":
                         state["art"] = item.value or None
+                    elif item.id.startswith("work:"):
+                        hid = item.id[5:]
+                        state["works"][hid] = item.value or None
+                        item.hint = about(hid, item.value or None)
                 items = [{"id": "cap:" + hid, "kind": "cycle", "label": "%s stands at" % realm.hero_name(hid),
                           "choices": [[k, names[k]] for k in lanes], "value": at,
                           "hint": "Adds %d%% to the line there." % round(100 * b["boost"][hid])}
@@ -154,6 +174,9 @@ def lead(ui, realm, b, say, ask):
                     items.append({"id": "art", "kind": "cycle", "label": art_name, "value": "",
                                   "choices": [["", "kept back"]] + [[k, "on " + names[k]] for k in lanes],
                                   "hint": realm.fill(str(spec["art"].get("text") or "Once a fight: it thins what comes down one lane."))})
+                items += [{"id": "work:" + hid, "kind": "cycle", "label": "%s works" % realm.hero_name(hid), "value": "",
+                           "choices": [["", "nothing"]] + [[k, realm.label(k).lower()] for k in wids],
+                           "hint": about(hid)} for hid, wids in can.items()]
                 items += [{"id": "to:" + k, "label": "%s to %s" % (spec["reserve_name"] or "The reserve", names[k]),
                            "hint": "Fights the round."} for k in lanes]
                 m = menus.Menu(title="Round %d" % (b["round"] + 1), items=items, cancel=False, on_change=moved)
@@ -161,7 +184,7 @@ def lead(ui, realm, b, say, ask):
                 got = menus.over(screen, m, lambda: field_rows(realm, b, *_room(screen, len(items)), ui.term.unicode, ink, plan=plan),
                                  ui, dim=None, low=True, roomy=False)
                 to = got.id[3:] if got is not None and got.id.startswith("to:") else lanes[0]
-                realm.battle_round(b, to, state["art"])
+                realm.battle_round(b, to, state["art"], {h: k for h, k in state["works"].items() if k})
                 feint = b["last"]["plan"]["move"] == "feint"
                 done = menus.Menu(title="Round %d: %s" % (b["round"], "it was a feint" if feint else "fought"), cancel=False,
                                   items=[{"id": "on", "label": "Go on" if not realm.battle_over(b) else "It is over",
@@ -182,7 +205,13 @@ def lead(ui, realm, b, say, ask):
                 got = ask(options)
                 if got >= len(lanes):
                     art = lanes[got - len(lanes)]
-                realm.battle_round(b, lanes[got % len(lanes)], art)
+                works = {}
+                for hid, wids in can.items():            # each captain's working, done where he stands: once a fight
+                    say("%s, at %s: %s" % (realm.Hero(hid), names[b["captains"][hid]], about(hid)), "hint")
+                    pick = ask(["Nothing this round"] + [realm.label(k) for k in wids])
+                    if pick:
+                        works[hid] = wids[pick - 1]
+                realm.battle_round(b, lanes[got % len(lanes)], art, works)
             say(round_words(realm, b), "default")
     finally:
         if screen is not None:

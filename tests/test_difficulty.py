@@ -63,6 +63,45 @@ class LevelsTests(unittest.TestCase):
         self.assertFalse(D.of({"title": "No levels"}))
         self.assertEqual(D.of({}).given(None), None)
 
+    def test_a_level_that_waits_on_another(self):
+        cfg = json.loads(json.dumps(RANKS))
+        cfg["levels"]["marshal"] = {"name": "Marshal", "after": "commander", "opened": "Now: {name}."}
+        cfg["levels"]["ghost"] = {"after": ["recruit", "soldier"], "after_played": "commander"}
+        d = D.Difficulty(cfg)
+        self.assertEqual((d.needs("marshal"), d.needs("ghost"), d.needs("soldier")),
+                         ((["commander"], []), (["recruit", "soldier"], ["commander"]), ([], [])))
+        self.assertEqual(d.open_ids(), ["recruit", "soldier", "commander"])
+        self.assertEqual(d.open_ids({"won": ["commander"], "played": ["commander"]}), ["recruit", "soldier", "commander", "marshal"])
+        self.assertTrue(d.open("ghost", {"won": ["recruit", "soldier"], "played": ["commander"]}))
+        self.assertFalse(d.open("general"))
+        folder = tempfile.mkdtemp(prefix="clio-difficulty-test-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.assertEqual(D.finished(folder), {"won": [], "played": []})
+        self.assertEqual(D.finish(folder, d, "commander", False), [])        # lost: played, not won
+        self.assertEqual(D.finished(folder), {"won": [], "played": ["commander"]})
+        self.assertEqual(D.finish(folder, d, "commander", True), ["marshal"])
+        self.assertEqual(D.finish(folder, d, "commander", True), [])         # (opened once)
+        self.assertEqual(D.finish(folder, d, "general", True), [])
+        D.finish(folder, d, "recruit", True)
+        self.assertEqual(D.finish(folder, d, "soldier", True), ["ghost"])
+        self.assertEqual(D.finished(folder), {"won": ["commander", "recruit", "soldier"],
+                                              "played": ["commander", "recruit", "soldier"]})
+        with open(os.path.join(folder, D.FILE), "w") as f:
+            f.write("not json")
+        self.assertEqual(D.finished(folder), {"won": [], "played": []})      # a damaged file: nothing finished
+
+        class Data:
+            def __init__(self, cfg):
+                self.config = {"difficulty": cfg}
+        bad = {"default": "b", "levels": {"a": {"after": "z"}, "b": {"after": "a", "after_played": 3}, "c": {"after": ["c"]}}}
+        text = "\n".join(D.problems(Data(bad)))
+        for part in ("level 'a': after names 'z', which is none of the levels (a, b, c)",
+                     "level 'b': after_played should be a level's id, or a list of them",
+                     "level 'c': after names itself: it could never be opened",
+                     "its default 'b' waits on another level"):
+            self.assertIn(part, text)
+        self.assertEqual(D.problems(Data(cfg)), [])
+
     def test_one_thing_laid_over_another(self):
         under = {"a": {"b": 1, "c": [1, 2]}, "d": 4}
         over = {"a": {"c": [3], "e": {"f": 1}}, "g": 5}
@@ -218,6 +257,38 @@ class GameTests(unittest.TestCase):
         none = Session(folder, ["e", "2"], seed=3, mode="walk", difficulty="?")
         none.run()
         self.assertEqual(none.world.vars["difficulty"], "soldier")
+
+    def test_a_level_opens_when_another_is_won(self):
+        levels = json.loads(json.dumps(RANKS))
+        levels["levels"]["soldier"]["text"] = "You have chosen to soldier on. Walk well."
+        levels["levels"]["marshal"] = {"name": "Marshal", "description": "Everything, at once.", "after": "commander",
+                                       "values": {"threat": 3}}
+        levels["opened"] = "A new rank is open: {name}."
+        folder = self.game(levels)
+        self.assertEqual(GameData(folder).validate(), [])
+        first = Session(folder, ["2", "e", "2"], seed=3, difficulty="?")
+        saves = private_saves(first)
+        flat = " ".join(first.run().split())
+        self.assertIn("Commander", flat)
+        self.assertNotIn("Marshal", flat)                                    # it waits: not shown
+        self.assertIn("You have chosen to soldier on. Walk well.", flat)     # the level's own line, once it is picked
+        self.assertEqual(first.world.vars["difficulty"], "soldier")
+        first.game.finish_run("win")
+        self.assertNotIn("A new rank is open", first.text)                   # (won as a soldier: nothing opens)
+        hard = Session(folder, [], seed=3, difficulty="commander").start()
+        hard.game.save_dir = saves
+        hard.game.finish_run("lose")
+        self.assertNotIn("A new rank is open", hard.text)                    # lost: not yet
+        hard.game.finish_run("win")
+        self.assertIn("A new rank is open: Marshal.", hard.text)
+        again = Session(folder, ["4", "e", "2"], seed=3, difficulty="?")
+        again.game.save_dir = saves
+        flat = " ".join(again.run().split())
+        self.assertIn("Marshal", flat)
+        self.assertIn("Everything, at once.", flat)
+        self.assertEqual((again.world.vars["difficulty"], again.world.vars["threat"]), ("marshal", 3))
+        asked = Session(folder, [], seed=3, difficulty="marshal").start()    # asked for outright: it need not be open
+        self.assertEqual(asked.world.vars["difficulty"], "marshal")
 
     def test_a_level_changes_the_world_a_new_game_starts_from(self):
         levels = {"levels": {"easy": {}, "hard": {"change": {"items": {"corkscrew": {"description": "Bent. Blunt."},

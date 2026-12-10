@@ -227,12 +227,15 @@ class Game(Actions):
         elif len(d.ids) == 1 or not (self.term.interactive or self.difficulty_request == "?"):
             lid = d.default                              # (a script that never heard of levels plays the default)
         else:
-            lid = self.pick(d.prompt, [(d.name(k), d.about(k)) for k in d.ids], d.ids.index(d.default))
-            lid = d.ids[lid]
+            from . import difficulty
+            ids = d.open_ids(difficulty.finished(self.saves())) or [d.default]     # (a level that waits is not shown)
+            lid = d.default if len(ids) == 1 else ids[self.pick(
+                d.prompt, [(d.name(k), d.about(k)) for k in ids], ids.index(d.default) if d.default in ids else 0)]
             self.audio.sfx("select")
         self.set_difficulty(lid)
-        if d.spec(lid).get("text"):
+        if d.spec(lid).get("text"):                      # the level's own line, left to be read
             self.say(d.spec(lid)["text"], "story")
+            self.ui.pause()
 
     def pick(self, title, options, at=0):
         """One of a few named things, each with a line about it: ``[(name, about), ...]``. With keys where
@@ -1282,6 +1285,12 @@ class Game(Actions):
             elif place:
                 line += " {hint}- number %d in the records{/}" % place
             self.say(line, "quest")
+        if self.difficulty:                              # a game finished at a level may open another
+            from . import difficulty
+            d = self.levels_of_difficulty
+            for lid in difficulty.finish(self.saves(), d, self.difficulty, kind == "win"):
+                self.say(str(d.spec(lid).get("opened") or d.cfg.get("opened") or "A new level is open: {name}.").replace(
+                    "{name}", d.name(lid)), "quest")
         if self.permadeath:
             self.burn_save()
 
@@ -1312,11 +1321,18 @@ class Game(Actions):
             self.over = None
             return bool(self.load_slot())
         if act == "new":
-            self.new_world(self.seed)
-            ui.clear()
-            self.begin_story()
+            self.begin_anew()
             return True
         return False
+
+    def begin_anew(self):
+        """A new game from the start, cleanly: a new world (a new seed, unless one was asked for), the
+        screen as it was before anything was on it, the title, and the game's questions again."""
+        if self.term.pinned:
+            self.term.unpin()
+        self.new_world(self.seed)
+        self.ui.clear()
+        self.begin_story()
 
     # ------------------------------------------------------------------ #
     # save / load

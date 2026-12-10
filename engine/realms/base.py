@@ -31,7 +31,7 @@ HELP = ("{key}orders{/} {hint}(o: everything in a menu){/} " "{key}end{/} the se
         "{key}build{/} [work] " "{key}find{/} [finding] " "{key}hands{/} [feed|guard|even] "
         "{key}put{/} N work {hint}(hands to a work){/} " "{key}works{/} " "{key}sky{/} " "{key}news{/} "
         "{key}steward{/} [N] {hint}(the steward plays N seasons){/} " "{key}view{/} [screen|text] "
-        "{key}save{/} " "{key}load{/} "
+        "{key}save{/} " "{key}load{/} " "{key}new{/} {hint}(a new game){/} "
         "{key}menu{/} " "{key}quit{/}")
 
 

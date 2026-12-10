@@ -1623,6 +1623,90 @@ class BattleTests(unittest.TestCase):
                      "battle rounds should be a number from 1 to 6", "battle moves names 'dance'", "battle: unknown key 'luck'"):
             self.assertIn(part, text)
 
+    def fielded(self):
+        spec = self.spec()
+        spec["battle"]["art"] = False
+        spec["skirmish"] = {"art": {"name": "Storm"}}
+        spec["workings"].update({
+            "dirge": {"name": "The dirge", "verb": "sing", "if": "voice >= 1", "trains": "voice", "text": "A song for a fight.",
+                      "field": {"weaken": "0.1 * voice", "lasts": "fight", "text": "Weaker, till it is over.",
+                                "say": "{Who} sings over {lane}."}},
+            "squall": {"name": "Squall", "if": "voice >= 2", "field": {"weaken": 0.5}},
+            "sight": {"name": "Read the sky", "if": "voice >= 1", "field": {"reveal": True}},
+            "close": {"name": "Close the line", "if": "might >= 3", "field": {"mend": True, "strengthen": 0.5}}})
+        return spec
+
+    def test_the_captains_workings_on_the_field(self):
+        r = land(**self.fielded())
+        self.assertIsNone(r.battle()["art"])                                 # "art": false: none on the field
+        b = r.battle_open({"id": "wolves", "strength": 6}, "hold", None, 6.0)
+        self.assertEqual((r.field_workings(b, "sen"), r.field_workings(b, "ilka")), (["dirge", "squall", "sight"], ["close"]))
+        self.assertEqual(r.field_workings(b, "ost"), [])                     # (not in the fight)
+        does = r.field_working("dirge", "sen")
+        self.assertEqual((does["weaken"], does["fight"], does["reveal"], does["mend"], does["text"]),
+                         (0.2, True, False, False, "Weaker, till it is over."))
+        self.assertIsNone(r.field_working("ward"))
+        self.assertTrue(r.field_only("dirge") and not r.field_only("ward"))
+        self.assertEqual(r.working_why_not("sen", "dirge"), "It is done in a fight, from the line.")
+        self.assertNotIn("dirge", r.open_workings("sen"))
+        b["moves"] = ["charge", "feint", "charge"]
+        b["line"]["wall"] *= 0.5                                             # (a lane breached before)
+        whole, before = b["whole"]["wall"], r.battle_plan(b)["true"]["ditch"]
+        got = r.battle_round(b, "gate", None, {"sen": "dirge", "ilka": "close", "ost": "dirge"})
+        self.assertEqual((b["used"], b["last"]["works"]), ([["sen", "dirge"], ["ilka", "close"]],
+                                                            [("sen", "dirge", "ditch"), ("ilka", "close", "wall")]))
+        self.assertAlmostEqual(b["thin"]["ditch"], 0.8)                      # the dirge: for the fight
+        self.assertAlmostEqual(b["log"][0]["plan"]["true"]["ditch"], before * 0.8)
+        self.assertAlmostEqual(got["wall"][0], whole * 1.5 * 1.2)            # mended, firmer for the round, and its captain
+        self.assertEqual(r.field_workings(b, "sen"), ["squall", "sight"])    # each once a fight
+        self.assertIn("Sen sings over the ditch.", R.round_words(r, b))
+        self.assertIn("Sen: the dirge", "\n".join(R.field_lines(r, b)))
+        self.assertEqual(r.battle_plan(b)["tell"], None)                     # a feint, not seen through...
+        twin = copy.deepcopy(b)
+        plain = r.battle_round(twin, "gate")
+        r.battle_round(b, "gate", None, {"sen": "squall", "ilka": "close"})  # (the line was closed once already)
+        self.assertEqual(b["used"][2:], [["sen", "squall"]])
+        self.assertAlmostEqual(b["last"]["lanes"]["ditch"][1], plain["ditch"][1] * 0.5)      # the squall: this round
+        self.assertAlmostEqual(r.battle_stand(b, "wall"), r.battle_stand(twin, "wall"))      # the firmness was the round's
+        b2 = r.battle_open({"id": "wolves", "strength": 6}, "hold", None, 6.0)
+        b2["moves"] = ["charge", "feint", "charge"]
+        r.battle_round(b2, "gate", None, {"sen": "sight"})
+        plan = r.battle_plan(b2)
+        self.assertEqual((b2["sight"], plan["tell"]), (1, plan["at"]))       # ...but seen truly after the sky is read
+        self.assertEqual(R.problems(Data({"hold": dict(HOLD, **self.fielded())})), [])
+        bad = dict(copy.deepcopy(HOLD), **self.fielded())
+        bad["workings"]["dirge"]["field"] = {"weaken": "tune", "lasts": "ever", "loud": 1}
+        bad["workings"]["squall"]["field"] = {"text": "Wind."}
+        bad["workings"]["sight"]["field"] = True
+        text = "\n".join(R.problems(Data({"hold": bad})))
+        for part in ("working 'dirge' field weaken reads tune", "field lasts should be \"round\" or \"fight\"",
+                     "working 'dirge' field: unknown key 'loud'", "working 'squall' field does nothing",
+                     "working 'sight' field should be an object"):
+            self.assertIn(part, text)
+        del bad["battle"]
+        self.assertIn("has a field, but the realm has no battle", "\n".join(R.problems(Data({"hold": bad}))))
+
+    def test_workings_on_the_field_led_in_lines(self):
+        r = land(**self.fielded())
+        b = r.battle_open({"id": "wolves", "strength": 6}, "hold", None, 6.0)
+        said = []
+        answers = [0, 1,            # where Ilka and Sen stand
+                   0, 1, 1,         # round 1: the reserve; Ilka closes the line; Sen sings the dirge
+                   0, 0,            # round 2: the reserve; Sen nothing (Ilka has nothing left: not asked)
+                   0, 2]            # round 3: the reserve; Sen reads the sky
+
+        class UI:
+            width = 80
+            term = type("T", (), {"unicode": False, "pinned": False, "is_tty": False, "ansi": False, "inp": None})()
+            menus = None
+        R.lead(UI(), r, b, lambda text, role="default", indent=" ": said.append(text), lambda options: answers.pop(0))
+        self.assertEqual((answers, b["used"]), ([], [["ilka", "close"], ["sen", "dirge"], ["sen", "sight"]]))
+        flat = "\n".join(said)
+        for part in ("Ilka, at the gate: Close the line:", "Sen, at the wall: The dirge: Weaker, till it is over.",
+                     "Sen sings over the wall.", "Sen: read the sky, at the wall."):
+            self.assertIn(part, flat)
+        self.assertNotIn("Storm", flat)                                      # (the stands' art is not the field's)
+
     def test_the_field_is_drawn_and_the_fight_led_in_lines(self):
         r = land(**self.spec())
         b = r.battle_open({"id": "wolves", "strength": 6}, "hold", None, 6.0)
@@ -1668,6 +1752,16 @@ class BattleTests(unittest.TestCase):
                      "Fights are led on the field: lanes, a reserve, captains.", "Fights are left to those who fight them."):
             self.assertIn(part, flat)
         self.assertTrue("The day leans" in flat or "It hangs even" in flat)
+
+    def test_a_new_game_from_the_prompt(self):
+        s = Session(os.path.join("templates", "realm"), ["build huts", "e", "1", "new", "look", "quit"], seed=3)
+        flat = " ".join(s.run().split())
+        self.assertIn("Huts: built.", flat)
+        self.assertGreaterEqual(flat.count("Year 1, Sowing"), 2)             # the first season again
+        state = s.world.vars["realms"]["ford"]
+        self.assertEqual((state["turn"], state["works"].get("huts", 0)), (0, 0))
+        self.assertFalse(s.game.term.pinned)
+        self.assertIn("new (a new game)", " ".join(Session(os.path.join("templates", "realm"), ["help"], seed=3).run().split()))
 
 
 class MenuKeysTests(unittest.TestCase):

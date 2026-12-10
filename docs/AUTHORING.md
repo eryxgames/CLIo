@@ -1139,6 +1139,8 @@ the game is written at - the middle one unless it is said - and where the cursor
 | `flags`, `on_start` | Flags set and effects run when the game begins, after the game's and the mode's own. |
 | `change` | The game's own data as it is at this level, laid over what its files say: `realms`, `levels`, `stages`, `skirmishes`, `sims`, `cards`, `monsters`, `weapons` (by id, then whatever is to be different: an object goes into the object under it, anything else replaces it), and `scenes`, `items`, `characters` as a new game starts from them. |
 | `score` | What the [score](#game-modes-scores-and-records) is multiplied by. |
+| `after` | A level (or a list) a game must have been **won** at before this one is shown: `"after": "commander"`. `after_played`: the same for a game played to its end, won or lost. Until then the level is not in the menu at all. What has been finished is kept beside the saved games (`progress.dat`), not in them. |
+| `opened` | The line said when a finished game opens the level (`{name}` is its name); the difficulty's own `opened` serves for all ("A new level is open: {name}."). |
 
 Every level also sets the variable `difficulty` (its id), the flag `difficulty_<id>`, and
 `harder`: how many levels above the default it is (-1, 0, 1...), for a game that would
@@ -3838,6 +3840,26 @@ true` shows nothing of where it comes (`blind_text`), only what `scout` sees. Wh
 read, the field is the whole screen and the choices are under it; elsewhere it is drawn in
 lines and answered by number. With `skirmish` as well, `fights field` and `fights stands`
 choose between them, and `fights auto` leaves fights to those who fight them.
+
+**Workings in a fight.** A working with `"field"` is done in a fight on the field, by a captain,
+on the lane he stands in, once a fight - so where a hero stands is also where his working falls:
+
+```json
+"dirge": {"name": "The dirge", "if": "song >= 1", "trains": "song",
+          "field": {"weaken": "0.15 + 0.05 * song", "lasts": "fight",
+                    "text": "What comes down this lane comes weaker, till the fight is over.",
+                    "say": "{Who} sings the dirge over {lane}."}}
+```
+
+`weaken` takes that part off what comes down the lane and `strengthen` adds that part to the
+line there (formulas, read of the hero); for the round, or with `"lasts": "fight"` for the rest
+of it. `"reveal": true` has the next round seen as it truly comes: no feint, and nothing a
+threat that `blinds` hides. `"mend": true` makes a breached line there whole again. Who can:
+any captain the working's `if` holds of (and who knows it, if it is `learned`). Each round the
+player sets, for each such captain, one working or none; what was worked trains its `trains`.
+In the season such a working is listed for those who can do it, with why it is not done now
+("It is done in a fight, from the line."; `where_text`), unless its field says `"season":
+true`. `"art": false` in the `battle` leaves the field without the realm's one art.
 
 **A stable.** The effect `{"stable": {"strider": 1}}` puts a mount at the hold for whoever
 wants one: `give strider ilka` (his own goes back). `stable_<mount>` reads how many wait.

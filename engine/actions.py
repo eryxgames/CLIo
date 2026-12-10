@@ -1676,9 +1676,7 @@ class Actions:
             self.burn_save()
         elif self.term.interactive and not self.ui.confirm("Start over from the beginning?"):
             return
-        self.new_world(self.seed)
-        self.ui.clear()
-        self.begin_story()
+        self.begin_anew()
 
     def do_again(self, cmd):
         pass

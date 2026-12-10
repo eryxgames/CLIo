@@ -89,6 +89,8 @@ class Workings:
             return "There is no such working."
         if w.get("learned") and wid not in self.knows(hid):
             return str(w.get("learned_text") or "%s has not learned it." % self.Hero(hid))
+        if self.field_only(wid):                         # (a working of the fight: done from the line, in a round)
+            return str(w["field"].get("where_text") or "It is done in a fight, from the line.")
         if h["hurt"]:
             return "%s is mending." % self.Hero(hid)
         if h["path"] or h["task"]:

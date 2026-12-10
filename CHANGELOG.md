@@ -19,6 +19,17 @@ Notable changes to CLIo. Versions follow [semantic versioning](https://semver.or
 - A game's modes and levels are picked with keys where its menus are (`"menus": "bar"`): the
   names in the list, the line about the one under the cursor below it.
 
+- **Levels that open later.** A level of difficulty with `"after": "LEVEL"` is not shown until a
+  game has been won at that level (`after_played`: played to its end); what has been finished
+  is kept beside the saved games (`progress.dat`), and the game says when a level opens
+  (`opened`). A level's `text` is said, and left to be read, when it is picked.
+- **`new`**: a new game from a realm's prompt or its menu, asked first - a new world, the mode
+  and the level asked again. `restart` elsewhere answers to `new` too (`Game.begin_anew`).
+- **Workings in a fight.** A working with `"field"` is done by a captain in a fight on the
+  field, on the lane he stands in, once a fight: `weaken` what comes down it, `strengthen` the
+  line, `reveal` the next round as it truly comes, `mend` a breached line; for the round or
+  (`"lasts": "fight"`) the fight. `"art": false` leaves a battle without the realm's one art.
+
 ### Changed
 - **Menus cut less.** The line about an item under a menu takes up to three rows (two before),
   and ends in an ellipsis if it is still cut. In the `line` look a label too long for its row

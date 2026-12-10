@@ -1443,14 +1443,20 @@ class LevelTests(unittest.TestCase):
 
 class RealmTests(unittest.TestCase):
     def test_a_realm_has_the_menu_at_its_prompt(self):
-        s = Session("templates/realm", ["menu", "2", "1", "1", "0", "0", "0", "options", "0", "menu", "5", "e",
-                                        "menu", "6", "2"])
+        s = Session("templates/realm", ["menu", "2", "1", "1", "0", "0", "0", "options", "0", "menu", "6", "e",
+                                        "menu", "7", "2"])
         text = s.run()
         self.assertFalse(s.game.audio.music_on)
-        for part in ("1. Resume", "2. Options (sound, screen)", "1. Music: on", "1. Music: off", "6. Leave the game",
-                     "end the season", "Year 1, High Sun", "Leave the game? Unsaved progress will be lost."):
+        for part in ("1. Resume", "2. Options (sound, screen)", "1. Music: on", "1. Music: off", "5. New game",
+                     "7. Leave the game", "end the season", "Year 1, High Sun",
+                     "Leave the game? Unsaved progress will be lost."):
             self.assertIn(part, text)
         self.assertEqual(s.game.over, "quit")
+        again = Session("templates/realm", ["e", "menu", "5", "1", "menu", "5", "2", "look", "quit"])
+        text = again.run()                                                   # a new game from the menu: asked first
+        self.assertEqual(text.count("Begin a new game? This one stays as it was last saved."), 2)
+        self.assertEqual(again.world.vars["realms"]["ford"]["turn"], 0)
+        self.assertGreaterEqual(text.count("Year 1, Sowing"), 2)
 
 
 if __name__ == "__main__":

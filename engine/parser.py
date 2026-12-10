@@ -57,7 +57,7 @@ VERBS = {
     "save": ["save", "save game"],
     "load": ["load", "restore", "load game"],
     "quit": ["quit", "q", "bye", "exit game", "quit game"],
-    "restart": ["restart", "start over", "new game"],
+    "restart": ["restart", "start over", "new game", "new"],
     "about": ["about", "version", "credits", "info"],
     "records": ["records", "record", "scores", "highscores", "high scores", "hall of fame", "ranking"],
     "deck": ["deck", "cards", "my deck", "show deck"],

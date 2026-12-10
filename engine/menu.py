@@ -2032,13 +2032,15 @@ def game_menu(game, can=("save", "load", "help", "quit"), title=None, resume=Non
                   note="sound, screen", hint="Music, effects, the look.")]
     words = {"save": ("Save", "s", "Keep the game as it is now."), "load": ("Load", "l", "Go back to the last save."),
              "help": ("Help", "h", "The keys and the commands."), "records": ("Records", "", "The best runs."),
-             "about": ("About", "", "Who made this, and with what."), "quit": ("Leave the game", "q", "It asks first.")}
+             "about": ("About", "", "Who made this, and with what."), "quit": ("Leave the game", "q", "It asks first."),
+             "new": ("New game", "n", "Begin again from the title. It asks first.")}
     sure = "Leave the run? It is saved and will wait for you." if getattr(game, "permadeath", False) \
         else "Leave the game? Unsaved progress will be lost."
     for name in can:
         if name in words:
             label, key, hint = words[name]
-            items.append(Item(id=name, label=label, key=key, hint=hint, confirm=sure if name == "quit" else None))
+            items.append(Item(id=name, label=label, key=key, hint=hint, confirm=sure if name == "quit" else
+                              "Begin a new game? This one stays as it was last saved." if name == "new" else None))
     return Menu(id="game", title=title or game.data.title, look=getattr(game.ui, "menu_look", None) or "bar", items=items)
 
 

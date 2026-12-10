@@ -125,6 +125,8 @@ def orders_menu(realm, arts=(), game_menu=True, digits=True, open_at=None):
         for wid, w in realm.workings.items():
             if w.get("learned") and wid not in realm.knows(hid):         # (what he has not learned is not his to try)
                 continue
+            if realm.field_only(wid) and "if" in w and not realm._of(w["if"], [hid]):
+                continue                                                 # (nor a working of the fight he is not fit for)
             why = realm.working_why_not(hid, wid)
             arts_.append({"id": "%s %s %s" % (str(w.get("verb") or "use"), hid, wid), "label": realm.label(wid),
                           "hint": realm.fill(w.get("text") or ""), "note": str(w.get("kind") or ""), "locked": why or None})

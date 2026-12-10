@@ -4,6 +4,7 @@ from __future__ import annotations
 from ..sim import FormulaError, formula
 from ..ui import NAMED
 from .base import MOVES, RESERVED, RISES, TONES, TOP, as_list, name_of
+from .battle import FIELD
 from .model import Realm, told
 from .checks_more import More
 from .screen import named_layout
@@ -368,6 +369,24 @@ class Check(More):
                 read("%s cost %s" % (what, k), n)
             effects(what, w.get("do"))
             effects(what + " fail", w.get("fail"))
+            field = w.get("field")                       # what it does in a fight (engine/realms/battle.py)
+            if field is None:
+                continue
+            if not isinstance(field, dict):
+                out.append("%s: %s field should be an object (weaken, strengthen, reveal, mend, lasts, text, say)" % (where, what))
+                continue
+            if not spec.get("battle"):
+                out.append("%s: %s has a field, but the realm has no battle to do it in" % (where, what))
+            for key in field:
+                if key not in FIELD:
+                    out.append("%s: %s field: unknown key '%s' (it has: %s)" % (where, what, key, ", ".join(FIELD)))
+            for key in ("weaken", "strengthen"):
+                if key in field:
+                    read("%s field %s" % (what, key), field[key])
+            if field.get("lasts") not in (None, "round", "fight"):
+                out.append("%s: %s field lasts should be \"round\" or \"fight\"" % (where, what))
+            if not any(field.get(key) for key in ("weaken", "strengthen", "reveal", "mend")):
+                out.append("%s: %s field does nothing: give it weaken, strengthen, reveal or mend" % (where, what))
 
     def heroes(self):
         """Heroes and how they rise."""

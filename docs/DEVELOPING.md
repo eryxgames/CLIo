@@ -102,8 +102,8 @@ engine/
   frame.py  keys.py  the redrawn screen and single keys
   realm.py           realms: strategy by turns (seasons, stocks, works, threats, sites, heroes) - the way in
   realms/            its parts. The Realm is put together in model.py from core, works, effects, land, heroes,
-                     following, workings, threats, fights, season, songs, battle, meetings, reckoning; around
-                     it steward, telling, chart, screen, field, cards, ordermenu, playing, checks (and
+                     following, workings, threats, fights, season, songs, battle, meetings, reckoning, outfit;
+                     around it steward, telling, chart, screen, field, cards, ordermenu, playing, scene, checks (and
                      checks_more), cli; base.py is what they share
   difficulty.py      a game's levels of difficulty: their names, numbers, and what each changes in its data
   vector.py          vector displays: 3D in lines (wire and hidden-line), dots or strokes, afterglow
@@ -135,7 +135,7 @@ guide.
 ## Tests
 
 ```
-python -m unittest discover -s tests     # 1292 tests, a few minutes
+python -m unittest discover -s tests     # 1295 tests, a few minutes
 python -m engine.vector                  # the vector display's reel (Ctrl-C ends)
 python -m engine.realm templates/realm 8 # a steward plays the realm starter over eight seeds
 python tests/bot.py 30                   # an automatic player runs the dungeon 30x per class

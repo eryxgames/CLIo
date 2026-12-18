@@ -5,6 +5,13 @@ Notable changes to CLIo. Versions follow [semantic versioning](https://semver.or
 ## Unreleased
 
 ### Added
+- **What a hero comes by is his to take up first** (`engine/realms/outfit.py`). Gear or a mount
+  an effect gives while a hero is acting is offered to him there and then, with what it gives
+  beside what he has; taken up, what he had goes to the hold. Left to himself he takes what is
+  worth more. `"finds": false` keeps the old way. A hero's orders have **Gear and ride**: what
+  he carries and rides, what each thing in the store and the stable would give in its place,
+  and putting his own back (`stow`); an order chosen there returns to the same list, so several
+  can be made without opening the menu again.
 - **Levels of difficulty, for any game** (`engine/difficulty.py`). `"difficulty"` in game.json
   lists a game's levels from the easiest to the hardest, under its own names: each with its
   `values` (numbers that are variables of the game and names a realm's formulas read), `flags`,

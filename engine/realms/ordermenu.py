@@ -145,20 +145,12 @@ def orders_menu(realm, arts=(), game_menu=True, digits=True, open_at=None):
                   if other != hid and wid not in realm.knows(other) and o["at"] == h["at"] and not o["path"]]
         if taught:
             mine.append({"label": "Teach", "items": taught})
-        home = realm.label(realm.hold) if realm.hold else ""             # where the store and the stable are
-        there = ("AT %s" % (home[4:] if home.lower().startswith("the ") else home)).upper() if home else ""
-        for gid, n in s.get("store", {}).items():
-            if n > 0:
-                done, why = realm.clone().give(gid, hid)
-                mine.append({"id": "give %s %s" % (gid, hid), "label": "Take the %s" % realm.label(gid).lower(),
-                             "hint": realm.fill(realm.gear[gid].get("text") or ""), "ink": "good", "note": there,
-                             "tone": "good", "locked": None if done else why})
-        for mid, n in s.get("stable", {}).items():
-            if n > 0 and mid in realm.mounts and h.get("mount") != mid:
-                done, why = realm.clone().give(mid, hid)
-                mine.append({"id": "give %s %s" % (mid, hid), "label": "Ride the %s" % realm.label(mid).lower(),
-                             "hint": realm.fill(realm.mounts[mid].get("text") or ""), "ink": "good", "note": there,
-                             "tone": "good", "locked": None if done else why})
+        outfit = outfit_items(realm, hid)                # what he carries and rides, and what he could
+        if outfit:
+            has = [realm.label(h[k]) for k in ("gear", "mount") if h.get(k)]
+            mine.append({"label": "Gear and ride", "note": " · ".join(has).upper(), "items": outfit, "ink": "good",
+                         "hint": "What %s carries and rides, beside what waits in the store and the stable%s."
+                                 % (realm.hero_name(hid), (" at %s" % realm.label(realm.hold)) if realm.hold else "")})
         if (h["task"] or h.get("keep")) and not h["path"]:
             mine.append({"id": "rest %s" % hid, "label": "Leave off", "hint": "Stops what %s is at, and stands at %s."
                          % (realm.hero_name(hid), realm.label(h["at"]))})
@@ -199,10 +191,48 @@ def orders_menu(realm, arts=(), game_menu=True, digits=True, open_at=None):
         items.append({"id": "menu", "label": "Save, load, options, leave"})
     from .. import menu as menus
     m = menus.Menu(title=str(realm.spec.get("name") or "Orders"), items=items, hint=realm.date())
-    if open_at is not None:                              # straight to one hero's orders
+    if open_at is not None:                              # straight to one hero's orders (and on, to his gear and ride)
+        open_at, deeper = open_at if isinstance(open_at, tuple) else (open_at, None)
         for n, it in enumerate(m.rows()):
             if it.kind == "go" and open_at in s.get("heroes", {}) and it.title == realm.Hero(open_at):
                 m.to(n)
                 m.act()
+                for k, row in enumerate(m.rows() if deeper == "outfit" else []):
+                    if row.kind == "go" and row.label == "Gear and ride":
+                        m.to(k)
+                        m.act()
+                        break
                 break
     return m
+
+
+def outfit_items(realm, hid):
+    """A hero's gear and ride as rows of a menu: what he has, with what it gives; each thing in the store and
+    the stable, with what it would give in its place; and putting his own back."""
+    s = realm.state
+    h = s["heroes"][hid]
+    rows = []
+    home = realm.label(realm.hold) if realm.hold else ""                 # where the store and the stable are
+    there = (" · AT %s" % (home[4:] if home.lower().startswith("the ") else home)).upper() if home else ""
+    for slot, pool, verb, word in (("gear", "store", "Take", "carries"), ("mount", "stable", "Ride", "rides")):
+        has = h.get(slot)
+        things = [k for k, n in s.get(pool, {}).items() if n > 0 and k != has and
+                  (k in realm.mounts and not (k in realm.gear) if slot == "mount" else k in realm.gear)]
+        if not has and not things:
+            continue
+        rows.append({"kind": "head", "label": "%s %s" % (word, ("the %s (%s)" % (realm.label(has).lower(), realm.outfit_says(has)))
+                                                           if has else "nothing")})
+        for k in things:
+            done, why = realm.clone().give(k, hid)
+            gain = realm.outfit_worth(k) - realm.outfit_worth(has)
+            table = realm.mounts if slot == "mount" else realm.gear
+            rows.append({"id": "give %s %s" % (k, hid), "label": "%s the %s" % (verb, realm.label(k).lower()),
+                         "note": realm.outfit_says(k).upper() + there, "ink": "good" if gain > 0 else None,
+                         "tone": "good" if gain > 0 else "warn" if gain < 0 else None, "locked": None if done else why,
+                         "hint": realm.fill(table[k].get("text") or "") + ((" In place of the %s (%s), which goes back to %s."
+                                 % (realm.label(has).lower(), realm.outfit_says(has), realm.pool_word(has))) if has else "")})
+        if has:
+            done, why = realm.clone().stow(hid, slot)
+            rows.append({"id": "stow %s %s" % (hid, slot), "label": "Put the %s back" % realm.label(has).lower(),
+                         "hint": "It goes to %s, for whoever wants it." % realm.pool_word(has), "locked": None if done else why})
+    return rows

@@ -104,6 +104,8 @@ class Season:
                 self.do(pick.get("do"), news)
         # who a hero falls in with on the way: one at most, and none in a season something was fought
         self.meeting(news, choose)
+        # what heroes came by this season is taken up, or sent to the hold
+        self.settle_found(news)
         # new threats are sighted
         e = self.env()
         for tid, t in self.threats.items():

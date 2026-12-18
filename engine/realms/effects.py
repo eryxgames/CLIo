@@ -47,9 +47,9 @@ class Effects:
                         self.occasion(str(name), None, news)
                 elif key == "gear" and isinstance(val, dict):
                     for gid, n in val.items():
-                        if gid in self.gear:
-                            store = s.setdefault("store", {})
-                            store[gid] = max(0, store.get(gid, 0) + int(round(self.f(n)(self.env()))))
+                        if gid in self.gear:             # (one is the acting hero's to take up first: outfit.py)
+                            n = int(round(self.f(n)(self.env())))
+                            self.find(gid, n) if n > 0 else self.to_pool(gid, n)
                 elif key == "equip":                     # a thing put straight into the hands of who is acting
                     hid = (self._band or [None])[0]
                     h = s.get("heroes", {}).get(hid)
@@ -71,8 +71,8 @@ class Effects:
                 elif key == "stable" and isinstance(val, dict):
                     for mid, n in val.items():
                         if mid in self.mounts:
-                            stable = s.setdefault("stable", {})
-                            stable[mid] = max(0, stable.get(mid, 0) + int(round(self.f(n)(self.env()))))
+                            n = int(round(self.f(n)(self.env())))
+                            self.find(mid, n) if n > 0 else self.to_pool(mid, n)
                 elif key == "teach":                     # a working learned: by who is at it, or by who is named
                     pairs = val.items() if isinstance(val, dict) else [("who", val)]
                     for hid, wids in pairs:

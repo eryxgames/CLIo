@@ -717,6 +717,8 @@ class LandTests(unittest.TestCase):
         r.state["stocks"]["wood"] = 9
         self.assertEqual((r.stat("sen", "voice"), r.env()["charm"], r.env()["spear"]), (3, 1, 0))
         self.assertEqual(r.work("ilka", "whittle")[0], True)
+        self.assertEqual(r.state["found"], [["ilka", "spear"]])              # hers to take up first (outfit.py)...
+        r.settle_found(offer=lambda *a: False)                               # ...and she sends it to the store
         self.assertEqual((r.state["store"], r.env()["spear"]), ({"spear": 1}, 1))
         self.assertEqual(r.give("spear", "sen"), (False, "Sen is not at the Hold."))
         self.assertEqual(r.give("charm", "ilka"), (False, "There is none of that in store."))
@@ -750,11 +752,13 @@ class LandTests(unittest.TestCase):
             blob["ford"].update(copy.deepcopy(spec))
             del blob["ford"]["sites"]["cave"]
         folder = PlayTests.game(self, {"realms.json": change})
-        flat = " ".join(Session(folder, ["help", "workings", "sing ilka ward", "make ilka spear", "gear", "give spear ilka",
+        flat = " ".join(Session(folder, ["help", "workings", "sing ilka ward", "make ilka spear", "2", "gear", "give spear ilka",
                                          "sing bob", "heroes"], seed=3).run().split())
-        for part in ("make hero working sing hero working use hero working workings give gear hero gear",
+        self.assertIn("Ilka has come by a spear (might +2). 1 Take it up. 2 Send it to the store at the Hold.", flat)
+        self.assertIn("The spear goes to the store at the Hold.", flat)
+        for part in ("make hero working sing hero working use hero working workings give gear hero gear stow hero [gear|ride]",
                      "sing ward Ward (lesser)", "make whittle Make a spear - 3 wood", "Ilka can, now.", "Nobody can, now.",
-                     "Ilka: make a spear, done.", "Spear x1 Ash and iron.", "Sen carries a charm.",
+                     "Ilka: make a spear, done.", "Spear x1 Ash and iron.", "Sen: charm (voice +1, wears out).",
                      "Ilka carries the spear now.", "It wants a voice.", "Say who, and what: sing ilka ward",
                      "Ilka (Rider 1) at the Hold - carries a spear", "Ilka: might 5."):
             self.assertIn(part, flat)
@@ -1185,7 +1189,8 @@ class LearnAndFollowTests(unittest.TestCase):
         for _ in range(3):
             news += r.end_season()
         self.assertIn(("Ilka has learned a working: Knot.", "success"), news)
-        self.assertEqual((r.knows("ilka"), r.state["stable"]), (["knot"], {"strider": 1}))
+        self.assertEqual((r.knows("ilka"), r.state["stable"], r.state["heroes"]["ilka"]["mount"]),
+                         (["knot"], {"strider": 0}, "strider"))             # (what she brought in, she rides: she had none)
         r.deed("ilka", news)                                                 # the second deed: level 2, and what comes with it
         self.assertEqual(r.knows("ilka"), ["knot", "drill"])
         r.state["heroes"]["ilka"]["at"] = "hold"
@@ -1477,9 +1482,11 @@ class HeroNumbersTests(unittest.TestCase):
                          ["Ilka [to Fen]", "Sen [Ford]"])
         m.key("2")                                                           # his digit: his orders
         self.assertEqual((len(m.stack), m.page().title), (2, "Sen"))
+        m.to(next(n for n, row in enumerate(m.rows()) if row.label == "Gear and ride"))
+        m.act()                                                              # what he carries and rides, and could
         take = {i.id: i for i in m.rows()}
         self.assertEqual((take["give spear sen"].ink, take["give spear sen"].note, bool(take["give spear sen"].locked),
-                          take["give strider sen"].note), ("good", "AT HOLD", True, "AT HOLD"))
+                          take["give strider sen"].note), ("good", "MIGHT +2 · AT HOLD", True, "FEN · AT HOLD"))
         self.assertIn("not at", take["give spear sen"].locked)
         m = R.orders_menu(r, (), open_at="sen")                              # opened at one hero
         self.assertEqual((len(m.stack), m.page().title), (2, "Sen"))
@@ -1787,6 +1794,102 @@ class MenuKeysTests(unittest.TestCase):
         self.assertFalse(m.done)                                             # a menu that cannot be left is not left
 
 
+class OutfitTests(unittest.TestCase):
+    def spec(self):
+        spec = dict(copy.deepcopy(LAND), **copy.deepcopy(LandTests.ARTS))
+        spec["gear"]["blade"] = {"name": "Blade", "might": 3, "voice": 1, "text": "Folded iron."}
+        spec["mounts"]["drake"] = {"name": "Drake", "text": "It goes anywhere."}
+        return spec
+
+    def test_what_a_thing_gives_and_which_is_the_better(self):
+        r = land(**self.spec())
+        self.assertEqual((r.outfit_says("spear"), r.outfit_says("blade"), r.outfit_says("charm"), r.outfit_says(None)),
+                         ("might +2", "might +3, voice +1", "voice +1, wears out", ""))
+        self.assertEqual((r.outfit_says("strider"), r.outfit_says("drake")), ("fen", "every ground"))
+        self.assertEqual((r.outfit_worth("spear"), r.outfit_worth("blade"), r.outfit_worth("strider"), r.outfit_worth("drake")),
+                         (2.0, 4.0, 1.0, 9.0))
+        self.assertTrue(r.is_mount("strider") and not r.is_mount("spear"))
+        self.assertTrue(r.better("ilka", "spear"))                           # she carries nothing
+        r.state["heroes"]["ilka"]["gear"] = "blade"
+        self.assertFalse(r.better("ilka", "spear") or r.better("ilka", "blade"))
+        self.assertEqual((r.has_of("ilka", "spear"), r.has_of("ilka", "strider")), ("blade", None))
+        self.assertEqual((r.pool_word("spear"), r.pool_word("drake")), ("the store at the Hold", "the stable at the Hold"))
+
+    def test_what_a_hero_comes_by_is_his_to_take_up_first(self):
+        r = land(**self.spec())
+        r.state["stocks"]["wood"] = 9
+        r.state["heroes"]["ilka"]["gear"] = "spear"
+        r._band = ["ilka"]
+        r.do([{"gear": {"blade": 2}}, {"stable": {"drake": 1}}], [])
+        r._band = None
+        self.assertEqual((r.state["found"], r.state["store"], r.state.get("stable", {}).get("drake", 0)),
+                         ([["ilka", "blade"], ["ilka", "drake"]], {"blade": 1}, 0))      # one each is hers; the rest is the hold's
+        asked = []
+        news = r.settle_found(offer=lambda realm, hid, gid, news: asked.append((hid, gid)) or gid == "blade")
+        self.assertEqual(asked, [("ilka", "blade"), ("ilka", "drake")])
+        self.assertEqual((r.state["heroes"]["ilka"]["gear"], r.state["heroes"]["ilka"]["mount"]), ("blade", None))
+        self.assertEqual((r.state["store"], r.state["stable"], r.state.get("found")), ({"blade": 1, "spear": 1}, {"drake": 1}, None))
+        self.assertEqual(news, [("Ilka carries the blade now; the spear goes to the store at the Hold.", "success"),
+                                ("The drake goes to the stable at the Hold.", "hint")])
+        r._band = ["ilka"]
+        r.do([{"gear": {"spear": 1}}, {"stable": {"strider": 1}}], [])       # left to herself: only what is better
+        r._band = None
+        r.do([{"gear": {"spear": 1}}], [])                                   # (nobody acting: straight to the store)
+        self.assertEqual((r.state["found"], r.state["store"]["spear"]), ([["ilka", "spear"], ["ilka", "strider"]], 2))
+        r.end_season()
+        self.assertEqual((r.state["heroes"]["ilka"]["gear"], r.state["heroes"]["ilka"]["mount"], r.state["store"]["spear"]),
+                         ("blade", "strider", 3))
+        r._band = ["ilka"]
+        r.do([{"gear": {"blade": 1}}], [])
+        r.fall("ilka", [])                                                   # lost before it was settled: to the hold
+        r._band = None
+        r.settle_found()
+        self.assertEqual(r.state["store"]["blade"], 2)
+        spec = self.spec()                                                   # at the prompt: asked; the steward's seasons: not
+        spec["workings"]["whittle"]["do"] = [{"gear": {"blade": 1}}]
+        folder = PlayTests.game(self, {"realms.json": lambda blob: blob["ford"].update(copy.deepcopy(spec))})
+        spec["heroes"]["sen"]["gear"] = "charm"
+        folder = PlayTests.game(self, {"realms.json": lambda blob: blob["ford"].update(copy.deepcopy(spec))})
+        s = Session(folder, ["make ilka spear", "1", "make sen spear", "2", "steward 1", "quit"], seed=3)
+        flat = " ".join(s.run().split())
+        self.assertIn("Ilka has come by a blade (might +3, voice +1). 1 Take it up. 2 Send it to the store at the Hold.", flat)
+        self.assertIn("Sen has come by a blade (might +3, voice +1). Carries now: the charm (voice +1, wears out). 1 Take it "
+                      "up; the charm goes to the store at the Hold. 2 Send it to the store at the Hold.", flat)
+        self.assertIn("Ilka carries the blade now.", flat)
+        self.assertIn("The blade goes to the store at the Hold.", flat)
+        self.assertEqual(s.world.vars["realms"]["ford"]["store"].get("blade"), 1)
+        quiet = land(**dict(self.spec(), finds=False))                       # a realm that sends everything home
+        quiet._band = ["ilka"]
+        quiet.do([{"gear": {"blade": 1}}], [])
+        self.assertEqual((quiet.state.get("found"), quiet.state["store"]), (None, {"blade": 1}))
+
+    def test_putting_it_back_and_the_menu_of_what_he_carries_and_rides(self):
+        r = land(**self.spec())
+        r.state["store"] = {"spear": 1, "blade": 1}
+        r.state["stable"] = {"strider": 1}
+        self.assertEqual(r.stow("ilka"), (False, "Ilka carries nothing."))
+        self.assertEqual(r.give("blade", "ilka")[0], True)
+        m = R.orders_menu(r, (), open_at=("ilka", "outfit"))                 # straight to her gear and ride
+        self.assertEqual((len(m.stack), m.page().label), (3, "Gear and ride"))
+        rows = m.rows()
+        self.assertEqual([(row.kind, row.label) for row in rows][:4],
+                         [("head", "carries the blade (might +3, voice +1)"), ("do", "Take the spear"),
+                          ("do", "Put the blade back"), ("head", "rides nothing")])
+        spear = rows[1]
+        self.assertEqual((spear.id, spear.note, spear.tone), ("give spear ilka", "MIGHT +2 · AT HOLD", "warn"))
+        self.assertIn("In place of the blade (might +3, voice +1), which goes back to the store at the Hold.", spear.hint)
+        self.assertEqual((rows[4].id, rows[4].note, rows[4].tone), ("give strider ilka", "FEN · AT HOLD", "good"))
+        hero = R.orders_menu(r, (), open_at="ilka")
+        row = next(row for row in hero.rows() if row.label == "Gear and ride")
+        self.assertEqual(row.note, "BLADE")
+        self.assertEqual(r.stow("ilka"), (True, "Ilka puts the blade back in the store at the Hold."))
+        self.assertEqual((r.state["heroes"]["ilka"]["gear"], r.state["store"]["blade"]), (None, 1))
+        r.give("strider", "ilka")
+        r.send("ilka", "ford")
+        self.assertEqual(r.stow("ilka", "ride"), (False, "Ilka is not at the Hold."))
+        self.assertEqual(R.problems(Data({"hold": dict(HOLD, **self.spec())})), [])
+
+
 class PartsTests(unittest.TestCase):
     def test_realms_are_in_parts_and_engine_realm_is_the_way_in(self):
         import importlib
@@ -1806,7 +1909,7 @@ class PartsTests(unittest.TestCase):
                 if not name.startswith("_") and getattr(thing, "__module__", "") == mod.__name__:
                     self.assertIs(getattr(R, name), thing, name)
         self.assertEqual([c.__name__ for c in Realm.__mro__[1:-1]],
-                         ["Core", "Works", "Effects", "Land", "Heroes", "Following", "Workings", "Threats", "Fights", "Season", "Songs", "Battles", "Meetings", "Reckoning"])
+                         ["Core", "Works", "Effects", "Land", "Heroes", "Following", "Workings", "Threats", "Fights", "Season", "Songs", "Battles", "Meetings", "Reckoning", "Outfit"])
         with open(R.__file__, encoding="utf-8") as f:
             self.assertLess(len(f.read().splitlines()), 80)
 

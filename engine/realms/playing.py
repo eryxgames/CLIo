@@ -41,6 +41,23 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None, anew=
         return menus.able(ui)
 
 
+    def offer(r, hid, gid, news):
+        """A hero has come by a thing: take it up in place of what he has, or send it to the hold?"""
+        report(news)
+        del news[:]
+        has, ride = r.has_of(hid, gid), r.is_mount(gid)
+        say("%s has %s %s (%s).%s" % (r.Hero(hid), "brought in a" if ride else "come by a", r.label(gid).lower(),
+                                      r.outfit_says(gid), (" %s now: the %s (%s)." % (
+                                          "Rides" if ride else "Carries", r.label(has).lower(), r.outfit_says(has))) if has else ""),
+            "story")
+        if has == gid:
+            return False
+        swap = ("; the %s goes to %s" % (r.label(has).lower(), r.pool_word(has))) if has else ""
+        return choose(r, None, [{"text": ("Ride it" if ride else "Take it up") + swap + "."},
+                                {"text": "%s to %s." % ("Lead it" if ride else "Send it", r.pool_word(gid))}], []) == 0
+
+    realm.offer = offer
+
     def choose(r, event, options, news):
         report(news)
         del news[:]
@@ -198,7 +215,7 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None, anew=
     if realm.workings:
         helps += " " + " ".join("{key}%s{/} hero working" % v for v in arts) + " {key}workings{/}"
     if realm.gear:
-        helps += " {key}give{/} gear hero {key}gear{/}"
+        helps += " {key}give{/} gear hero {key}gear{/} {key}stow{/} hero [gear|ride]"
 
     def named(table, text, among=None):
         """An id of a table (heroes, sites, a site's tasks) from what was typed: the id, the name, or how either starts."""
@@ -226,9 +243,13 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None, anew=
         say(helps, "hint")
     show(ui, realm)
     queued = None                                        # an order chosen in the menu: done as if it were typed
+    picked = False
     while not s["result"]:
         keep_screen(ui, realm)                           # (what the last order changed shows at once)
+        if s.get("found"):                               # what an order just done brought a hero: his to take up
+            report(realm.settle_found([]))
         line, queued = (queued, None) if queued is not None else (read(None), None)
+        chosen, picked = picked, False                   # (whether this order was chosen in the menu)
         if line is None:
             return "quit"
         words = line.strip().split()
@@ -255,8 +276,11 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None, anew=
             whose = named(realm.heroes, verb, s["heroes"]) if verb.isdigit() else \
                 next((k for k in s["heroes"] if verb in (k.lower(), realm.hero_name(k).lower())), None)
         if verb in ("orders", "o", "order") or whose:
+            if verb == "orders" and rest and rest[0] in s.get("heroes", {}):     # (back where the last order was chosen)
+                whose = (rest[0], rest[1]) if len(rest) > 1 else rest[0]
             got = menu_over(ui, realm, orders_menu(realm, arts, bool(menu), digits=keys(), open_at=whose))
             queued = got.id if got is not None and got.id and got.id != "back" else None
+            picked = queued is not None
             continue
         if verb in ("view", "screen", "text"):
             want = verb if verb in VIEWS else (rest[0].lower() if rest else "")
@@ -367,6 +391,15 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None, anew=
             hid = named(realm.heroes, rest[-1] if len(rest) > 1 else "", s.get("heroes", {}))
             done, text = realm.give(gid, hid) if gid and hid else (False, "Say what, and to whom: {key}give spear ilka{/}.")
             say(text, "default" if done else "error")
+            if chosen and hid and keys():                # chosen in the menu: back to what he carries and rides
+                queued = "orders %s outfit" % hid
+        elif verb in ("stow", "unequip") and (realm.gear or realm.mounts):
+            hid = named(realm.heroes, rest[0] if rest else "", s.get("heroes", {}))
+            done, text = realm.stow(hid, rest[1].lower() if len(rest) > 1 else "gear") if hid else (
+                False, "Say who, and gear or ride: {key}stow ilka ride{/}.")
+            say(text, "default" if done else "error")
+            if chosen and hid and keys():
+                queued = "orders %s outfit" % hid
         elif verb in ("gear", "store", "armoury", "stable") and (realm.gear or realm.mounts):
             lines = ["{item}%s{/} x%d {hint}%s{/}" % (realm.label(k), n, str(realm.gear[k].get("text") or ""))
                      for k, n in s.get("store", {}).items() if n > 0]
@@ -375,8 +408,9 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None, anew=
             for l in lines or ["{hint}Nothing is in store.{/}"]:
                 say(l)
             for hid, h in s.get("heroes", {}).items():
-                if h.get("gear"):
-                    say("%s carries a %s." % (realm.Hero(hid), realm.label(h["gear"]).lower()), "hint")
+                has = [realm.label(h[k]).lower() + " (%s)" % realm.outfit_says(h[k]) for k in ("gear", "mount") if h.get(k)]
+                if has:
+                    say("%s: %s." % (realm.Hero(hid), ", ".join(has)), "hint")
         elif verb in ("rest", "stop", "leave") and realm.heroes:
             hid = named(realm.heroes, rest[0] if rest else "", s.get("heroes", {}))
             done, text = realm.rest(hid) if hid else (False, "Say who: {key}rest ilka{/}.")
@@ -441,11 +475,12 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None, anew=
                 did = [d for d in tend(realm) if not d.startswith("put")]
                 say("%s. The steward %s." % (realm.date(), "orders: " + ", ".join(did) if did else "sets the hands"),
                     "hint")
-                mine, realm.fighter = realm.fighter, None    # (the steward's seasons: its fights are not played out)
+                mine, realm.fighter = realm.fighter, None    # (the steward's seasons: its fights are not played out,
+                asks, realm.offer = realm.offer, None        # and what its heroes come by they see to themselves)
                 try:
                     news = realm.end_season(answer)
                 finally:
-                    realm.fighter = mine
+                    realm.fighter, realm.offer = mine, asks
                 report(news)
                 if after:
                     after(realm)
@@ -485,93 +520,3 @@ def play_on(realm, ui, read, save=None, audio=None, after=None, menu=None, anew=
     elif s.get("why"):
         say(s["why"], "story")
     return s["result"]
-
-
-def play_scene(game, scene):
-    """Play the realm of a CLIo scene, then the scene's (or the realm's) effects: won, lost (none: the
-    game is won or lost), left (none: the game ends). The realm's state is kept in the game's variables,
-    so a save holds it and a load goes on with it."""
-    from .. import conditions
-    w, ui = game.world, game.ui
-    rid = scene.get("realm")
-    spec = (getattr(game.data, "realms", None) or {}).get(rid) or {}
-    kept = w.vars.setdefault("realms", {})
-    realm = Realm(spec, rid, w.seed, kept.get(rid) if isinstance(kept.get(rid), dict) else None)
-    told(realm, game.difficulty_given() if hasattr(game, "difficulty_given") else None)
-    realm.outer = lambda key: game.word(key, realms=False)
-    if realm.state.get("result") in ("won", "lost"):     # played to its end already: the scene is a scene again
-        return "played"
-    realm.state["result"] = None
-    kept[rid] = realm.state
-    if spec.get("music"):
-        try:
-            game.audio.music(spec["music"])
-        except Exception:
-            pass
-
-    def read(prompt):
-        try:
-            return ui.prompt(prompt)
-        except Exception as e:
-            if e.__class__.__name__ == "QuitGame":
-                return None
-            raise
-
-    def menu(word):                                      # the game's menu, or its options: what was chosen
-        from .. import menu as menus
-        if word == "options":
-            menus.show(ui, menus.options(game))
-            return None
-        got = menus.show(ui, menus.game_menu(game, ("save", "load", "new", "help", "quit")))
-        return got.id if got is not None else None
-
-    def after(r):                                        # a season is a turn of the game: its triggers and quests
-        while r.outbox and not game.over:
-            conditions.run(r.outbox.pop(0), game)
-        if not game.over:
-            game.end_turn()
-        if game.over and not r.state["result"]:
-            r.state["result"] = "quit"
-
-    while True:
-        outcome = play(realm, ui, read, save=game.save_slot, audio=game.audio, after=after, menu=menu, anew=True)
-        if outcome == "new":                             # a new game: the title, and the game's questions again
-            game.begin_anew()
-            return "new"
-        if outcome != "load":
-            break
-        if getattr(game, "permadeath", False):
-            game.say("There is no going back on a one-life run.", "error")
-        elif game.load_slot():                           # the loaded game plays on from its own scene
-            return "load"
-    if game.over:
-        return outcome
-    stats = realm.stats()
-    w.vars["realm_score"] = stats["score"]
-    w.vars["seasons"] = stats["seasons"]
-    if outcome == "won":
-        w.flags["%s_won" % rid] = True
-        end = realm.ending() or {}
-        if end:
-            w.flags["%s_%s" % (rid, realm.state["ending"])] = True
-            w.vars["ending"] = str(end.get("name") or realm.state["ending"])
-        effects = end.get("on_won") or scene.get("on_realm_won") or spec.get("on_won")
-        if effects:
-            conditions.run(effects, game)
-        else:
-            game.end_game("win", end.get("won_text") or spec.get("won_text") or "outro_win")
-    elif outcome == "lost":
-        effects = scene.get("on_realm_lost") or spec.get("on_lost")
-        if effects:
-            conditions.run(effects, game)
-        else:
-            game.end_game("lose", spec.get("lost_text") or "outro_lose")
-    else:
-        effects = scene.get("on_realm_quit")
-        if effects:
-            conditions.run(effects, game)
-        else:
-            game.over = "quit"
-    if not game.over:
-        game.resume_music()
-    return outcome

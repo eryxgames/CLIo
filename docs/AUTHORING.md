@@ -3758,6 +3758,17 @@ he is. A hero can start with some (`"gear": "sidearm"`). Gear with `wear` (a for
 each season it is carried) fails for good (`break_text`). In formulas a gear's id is how many the
 hold has. `gear` lists the store.
 
+**What a hero comes by is his first.** When the effect `gear` or `stable` is done while a hero is
+the one acting (his task, his working, his choice at a meeting), one of what it gives is his to
+take up there and then, wherever he is: the player is asked - "Nak has come by a humming stone
+(kha +1, song +1). Carries now: the spear (might +1)." - take it up (what he had goes to the
+store), or send it to the hold. Left to himself (the steward; a game played by a script) a hero
+takes what is worth more than what he has. `"finds": false` on the realm sends everything
+straight to the hold as before. In a hero's orders **Gear and ride** shows what he carries and
+rides with what it gives, each thing in the store and the stable with what it would give in its
+place, and putting his own back (`stow ilka`, `stow ilka ride`); an order chosen there comes
+back to the same list.
+
 **A task a hero keeps at.** A task with `"once": false` and `"keeps": true` is done again every
 season by the hero sent to it, until he is given another order (`send`, `recall`, or `rest
 ilka`, which has him leave off where he stands), is hurt at it, or its `if` no longer holds:
